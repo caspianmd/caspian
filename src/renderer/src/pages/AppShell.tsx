@@ -1,3 +1,4 @@
+import { ProjectNotices } from '../components/ProjectNotices'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CodeFileRecord, InstalledCanvas, VaultInfo } from '@shared/types'
 import {
@@ -837,6 +838,7 @@ export function AppShell({ vault, onCloseVault, onSwitchVault, onPickVault }: Ap
 
   return (
     <div ref={shellRef} style={{ height: '100%', display: 'flex' }}>
+      <ProjectNotices />
       <IconRail activePanel={sidebarPanel} sidebarCollapsed={sidebarCollapsed} onSelectPanel={selectPanel} />
 
       <Sidebar

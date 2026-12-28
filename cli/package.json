@@ -1,6 +1,6 @@
 {
   "name": "@caspianmd/caspian",
-  "version": "0.5.0",
+  "version": "0.6.0-dev",
   "description": "Caspian in your terminal — a copilot on top of the AI coding CLIs you already have.",
   "license": "Apache-2.0",
   "author": "Caspian <hello@caspian.md>",

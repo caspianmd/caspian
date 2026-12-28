@@ -2,6 +2,7 @@ import { execFile, fork, spawn, type ChildProcess } from 'child_process'
 import path from 'path'
 import type { AppState } from '../state'
 import { canvasBackendDirAbs } from './canvasPaths'
+import { sidecarAbsPath } from './sidecar'
 import {
   detectBackendKind,
   installBackendDeps,
@@ -209,6 +210,8 @@ function rejectAllPending(backend: RunningBackend, error: Error): void {
  *  its project's own `.venv` interpreter speaking JSON lines over stdin/stdout. */
 function spawnBackend(state: AppState, canvasId: string, backendDir: string, kind: BackendKind): SpawnedBackend {
   const pending = new Map<string, PendingCall>()
+  // Where the page's saved state is, so backend code never has to work the path out itself.
+  const data = state.vault ? { CASPIAN_SIDECAR_PATH: sidecarAbsPath(state.vault, canvasId) } : {}
 
   const proc =
     kind === 'python'
@@ -216,6 +219,7 @@ function spawnBackend(state: AppState, canvasId: string, backendDir: string, kin
           cwd: backendDir,
           env: {
             ...process.env,
+            ...data,
             VIRTUAL_ENV: path.join(backendDir, VENV_DIRNAME),
             PYTHONUNBUFFERED: '1',
             PYTHONUTF8: '1',
@@ -228,7 +232,7 @@ function spawnBackend(state: AppState, canvasId: string, backendDir: string, kin
         })
       : fork(path.join(backendDir, '_runtime.js'), [], {
           cwd: backendDir,
-          env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+          env: { ...process.env, ...data, ELECTRON_RUN_AS_NODE: '1' },
           execPath: process.execPath,
           silent: true, // capture stdout/stderr; drained below so the pipes can't fill
           detached: process.platform !== 'win32' // own process group: stopped as a whole tree, see killTree

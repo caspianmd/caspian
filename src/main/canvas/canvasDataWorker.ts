@@ -130,7 +130,7 @@ function runWrites(input: DataWorkerInput, dbs: Map<string, Database>, originals
   let changed = 0
   for (const [name, rows] of touched) {
     // The preview is for the person, so it names the file rather than the model-facing description.
-    const spec = { ...specs.get(name)!, label: name === 'sidecar' ? 'Saved state (sidecar.json)' : specs.get(name)!.label }
+    const spec = { ...specs.get(name)!, label: name === 'sidecar' ? 'Saved state (.caspian/sidecar.json)' : specs.get(name)!.label }
     try {
       if (spec.kind === 'sqlite') {
         if (rows === 0) continue

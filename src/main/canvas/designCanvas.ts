@@ -311,6 +311,10 @@ Use the "backend" capability (backend.call) when the canvas genuinely needs:
 - Real npm libraries (not just what's available in the browser)
 - Python-only libraries (pandas, numpy, scikit-learn, data/ML/scientific packages) or the user explicitly asks for Python — use a PYTHON backend for these (see 2.8); Node is the default otherwise
 
+A backend that needs what the page saved with the sidecar reads the file named by the
+CASPIAN_SIDECAR_PATH environment variable (process.env.CASPIAN_SIDECAR_PATH, or
+os.environ['CASPIAN_SIDECAR_PATH']), freshly on each use. Never build a sidecar path yourself.
+
 Stick with the sidecar (canvas-sidecar) when:
 - The data is a small JSON blob (settings, simple state)
 - No real database or server-side processing is needed

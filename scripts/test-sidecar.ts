@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { VaultManager } from '../src/main/vault/vaultManager'
-import { currentProjectDataPath, migrateProjectSidecar, migrateVaultSidecars, readSidecar, sidecarAbsPath, writeSidecar } from '../src/main/canvas/sidecar'
+import { currentProjectDataPath, migrateProjectSidecar, migrateVaultSidecars, readSidecar, sidecarAbsPath, takeSidecarNotices, writeSidecar } from '../src/main/canvas/sidecar'
 import { collectDataSources } from '../src/main/canvas/canvasData'
 import { getDataHistory, restoreDataVersion } from '../src/main/canvas/dataHistory'
 import { listBackupFiles, restoredPath } from '../src/main/canvas/backupFiles'
@@ -70,14 +70,49 @@ async function main(): Promise<void> {
     await restoreDataVersion(state, id, 2)
     assert.equal(await fs.readFile(target, 'utf-8'), data)
 
-    // Never overwrite a new-format sidecar if an old file reappears; preserve both copies.
-    await fs.writeFile(legacy, '{"legacy":true}')
+    // Two differing copies: the one modified last stays live, whichever path it was at.
+    const metadata = path.dirname(target)
+    const asides = async (): Promise<string[]> => (await fs.readdir(metadata)).filter((f) => f.startsWith('sidecar.legacy-'))
+    const at = async (file: string, text: string, when: string): Promise<void> => {
+      await fs.writeFile(file, text)
+      await fs.utimes(file, new Date(when), new Date(when))
+    }
+    const differing = async (oldPath: string, newPath: string): Promise<string> => {
+      for (const f of await asides()) await fs.rm(path.join(metadata, f))
+      takeSidecarNotices()
+      await at(legacy, '{"from":"old path"}', oldPath)
+      await at(target, '{"from":"new path"}', newPath)
+      await migrateProjectSidecar(folder)
+      await assert.rejects(fs.access(legacy), { code: 'ENOENT' })
+      const kept = await asides()
+      assert.equal(kept.length, 1)
+      const lines = takeSidecarNotices()
+      assert.equal(lines.length, 1)
+      assert.ok(lines[0]!.startsWith('Project: ') && lines[0]!.includes(`.caspian/${kept[0]}`), lines[0])
+      return fs.readFile(path.join(metadata, kept[0]!), 'utf-8')
+    }
+    assert.equal(await differing('2026-12-28T11:46:00Z', '2026-10-12T19:47:00Z'), '{"from":"new path"}')
+    assert.equal(await fs.readFile(target, 'utf-8'), '{"from":"old path"}')
+    assert.equal((await fs.stat(target)).mtime.toISOString(), '2026-12-28T11:46:00.000Z')
+    assert.equal(await differing('2026-10-12T19:47:00Z', '2026-12-28T11:46:00Z'), '{"from":"old path"}')
+    assert.equal(await fs.readFile(target, 'utf-8'), '{"from":"new path"}')
+
+    // A save that first finds newer data at the old path keeps that data too.
+    for (const f of await asides()) await fs.rm(path.join(metadata, f))
+    await at(target, '{"from":"new path"}', '2026-10-12T19:47:00Z')
+    await at(legacy, '{"from":"old path"}', '2026-12-28T11:46:00Z')
+    await writeSidecar(vault, id, { from: 'save' })
+    const both = await Promise.all((await asides()).map((f) => fs.readFile(path.join(metadata, f), 'utf-8')))
+    assert.deepEqual(both.sort(), ['{"from":"new path"}', '{"from":"old path"}'])
+    assert.deepEqual(await readSidecar(vault, id), { from: 'save' })
+    takeSidecarNotices()
+
+    // Identical copies need no notice.
+    await fs.writeFile(legacy, await fs.readFile(target))
     await migrateProjectSidecar(folder)
-    assert.equal(await fs.readFile(target, 'utf-8'), data)
-    const archive = (await fs.readdir(path.dirname(target))).find((f) => f.startsWith('sidecar.legacy-'))
-    assert.ok(archive)
-    assert.equal(await fs.readFile(path.join(path.dirname(target), archive), 'utf-8'), '{"legacy":true}')
     await assert.rejects(fs.access(legacy), { code: 'ENOENT' })
+    assert.deepEqual(takeSidecarNotices(), [])
+    await fs.writeFile(target, data)
     assert.equal(await fs.readFile(path.join(root, '.caspian', 'trash', 'Deleted', 'sidecar.json'), 'utf-8'), '{}')
 
     // Explorer cannot expose or independently remove metadata, including via direct IPC paths.

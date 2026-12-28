@@ -113,7 +113,7 @@ export async function collectDataSources(state: AppState, canvasId: string): Pro
     sources.push({
       kind: 'json',
       name: 'sidecar',
-      label: "the canvas's saved state (sidecar.json — written by sidecar.write)",
+      label: "the canvas's saved state (.caspian/sidecar.json — written by sidecar.write)",
       file: sidecar,
       writable: true
     })

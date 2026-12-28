@@ -77,7 +77,7 @@ import { readModelAccess, writeModelAccess, type ModelAccess } from '../../../cl
 import { cancelOpenSource, checkOpenSource, deleteOpenSource, openSourceStates, setupOpenSource } from '../canvas/openSource'
 import { localToolUsage } from '../canvas/planLimits'
 import type { VaultManager } from '../vault/vaultManager'
-import { writeSidecar } from '../canvas/sidecar'
+import { onSidecarNotice, takeSidecarNotices, writeSidecar } from '../canvas/sidecar'
 import { checkEmbeddable, fetchCachedHtml } from '../canvas/webpage'
 import { chromePageContext } from '../plugins'
 import { googleConnect, googleDisconnect, googleSetClient, googleStatus } from '../google'
@@ -655,6 +655,13 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC.canvasBackendStop, async (_e, canvasId: string) => {
     await stopBackendByUser(state, canvasId)
+  })
+
+  ipcMain.handle(IPC.takeProjectNotices, () => takeSidecarNotices())
+  onSidecarNotice(() => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(IPC.onProjectNotice)
+    }
   })
 
   ipcMain.handle(IPC.canvasCancelDesign, async () => {

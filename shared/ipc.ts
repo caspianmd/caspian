@@ -158,6 +158,8 @@ export const IPC = {
   onCanvasBackendStatus: 'push:canvasBackendStatus',
   onTokenUsageChanged: 'push:tokenUsageChanged',
   onCopilotChatChanged: 'push:copilotChatChanged',
+  takeProjectNotices: 'projects:takeNotices',
+  onProjectNotice: 'push:projectNotice',
   onCanvasContextBusy: 'push:canvasContextBusy',
   onCanvasAuthChanged: 'push:canvasAuthChanged',
 } as const
@@ -1445,6 +1447,10 @@ export interface CaspianApi {
   /** A project's Copilot chat gained a message the panel didn't send itself — the summary
    *  posted after the project is created or a change to it is accepted. */
   onCopilotChatChanged(cb: (e: { canvasId: string }) => void): () => void
+  /** One-line notices about a project's files (two differing copies of its saved data). Each is
+   *  handed out once; `onProjectNotice` says there are new ones to take. */
+  takeProjectNotices(): Promise<string[]>
+  onProjectNotice(cb: () => void): () => void
   /** A project's context file became busy (a model call started) or free again. */
   onCanvasContextBusy(cb: (e: { canvasId: string; busy: boolean }) => void): () => void
   /** Someone signed in to / out of a project inside Caspian (or was removed). */
