@@ -1,0 +1,18 @@
+{
+  "id": "maritime-map",
+  "name": "Maritime Map (aisstream.io)",
+  "version": "1.0.0",
+  "author": "Caspian",
+  "apiVersion": "1",
+  "renderer": "renderer.html",
+  "description": "Live maritime vessel tracking via aisstream.io. Pin notes to vessels — the pin follows the vessel as it moves.",
+  "schema": {},
+  "capabilities": ["read-frontmatter", "create-notes", "delete-notes", "canvas-sidecar", "network"],
+  "features": [
+    {
+      "id": "status-indicator",
+      "label": "Connection status",
+      "description": "The live / connecting / error pill for the aisstream.io feed."
+    }
+  ]
+}

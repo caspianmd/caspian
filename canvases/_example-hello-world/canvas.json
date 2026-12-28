@@ -1,0 +1,11 @@
+{
+  "id": "hello-world",
+  "name": "Hello World",
+  "version": "1.0.0",
+  "author": "you",
+  "apiVersion": "1",
+  "renderer": "renderer.html",
+  "description": "The minimal example from the docs — two clickable anchors, no build tooling beyond a bundler.",
+  "schema": {},
+  "capabilities": ["read-frontmatter"]
+}

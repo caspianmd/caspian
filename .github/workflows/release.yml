@@ -1,0 +1,218 @@
+name: Release
+
+# Pushing a tag v* builds, then publishes a GitHub Release and the npm package once the "release"
+# environment is approved. Run by hand (Actions tab) it only tests and builds: a dry run.
+# See docs/RELEASING.md.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_DISABLE_SANDBOX: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Check the versions match the tag
+        run: node scripts/release-check.mjs versions "$TAG"
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+      - name: Check the CHANGELOG has notes for the tag
+        if: github.event_name == 'push'
+        run: node scripts/release-check.mjs notes "$GITHUB_REF_NAME"
+      - run: npm ci
+      - run: npm ci --prefix cli
+      - run: npm run typecheck
+      - run: npm run build
+      - run: xvfb-run -a npm test
+
+  build:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: dist:win
+          - os: ubuntu-latest
+            script: dist:linux
+          - os: macos-latest
+            script: dist:mac
+
+    runs-on: ${{ matrix.os }}
+
+    # Lets step conditions see whether a signing secret exists without printing it.
+    env:
+      APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      electron_config_cache: ${{ github.workspace }}/.cache/electron
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Cache Electron downloads and builder tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/electron
+            .cache/electron-builder
+          key: ${{ runner.os }}-${{ runner.arch }}-electron-${{ hashFiles('package-lock.json') }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - run: npm ci
+      - run: npm ci --prefix cli
+
+      # Code signing — each platform signs only when its secrets are set, so a fork or a
+      # repo without them still builds (unsigned, as before). Unsigned installers are
+      # blocked outright by Windows 11's Smart App Control and warned about by SmartScreen
+      # and macOS Gatekeeper; see docs/SIGNING.md for setting the secrets up.
+      #
+      # Windows: Azure Trusted Signing. Secrets AZURE_TENANT_ID / AZURE_CLIENT_ID /
+      # AZURE_CLIENT_SECRET (an Entra app with the "Trusted Signing Certificate Profile
+      # Signer" role); repo variables AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT,
+      # AZURE_SIGNING_PROFILE and AZURE_PUBLISHER_NAME (the certificate's subject CN).
+      # macOS: Developer ID. Secrets CSC_LINK (base64 .p12 of the "Developer ID
+      # Application" certificate) / CSC_KEY_PASSWORD, and for notarization
+      # APPLE_API_KEY_P8 (the .p8 file's contents) / APPLE_API_KEY_ID / APPLE_API_ISSUER.
+      - name: Prepare notarization key (macOS)
+        if: runner.os == 'macOS' && env.APPLE_API_KEY_P8 != ''
+        shell: bash
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/apple"
+          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/apple/AuthKey.p8"
+          echo "APPLE_API_KEY=$RUNNER_TEMP/apple/AuthKey.p8" >> "$GITHUB_ENV"
+
+      - name: Build
+        shell: bash
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          AZURE_PUBLISHER_NAME: ${{ vars.AZURE_PUBLISHER_NAME }}
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          args=(--publish never)
+          if [ "$RUNNER_OS" = "Windows" ] && [ -n "$AZURE_CLIENT_SECRET" ]; then
+            echo "Signing the Windows build with Azure Trusted Signing"
+            args+=(
+              "-c.win.azureSignOptions.endpoint=$AZURE_SIGNING_ENDPOINT"
+              "-c.win.azureSignOptions.codeSigningAccountName=$AZURE_SIGNING_ACCOUNT"
+              "-c.win.azureSignOptions.certificateProfileName=$AZURE_SIGNING_PROFILE"
+              "-c.win.azureSignOptions.publisherName=$AZURE_PUBLISHER_NAME"
+            )
+          elif [ "$RUNNER_OS" = "Windows" ]; then
+            echo "::warning::AZURE_CLIENT_SECRET not set — the Windows installer is UNSIGNED (Smart App Control will block it)."
+          fi
+          if [ "$RUNNER_OS" = "macOS" ] && [ -z "$CSC_LINK" ]; then
+            echo "::warning::CSC_LINK not set — the macOS app is unsigned and not notarized."
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          [ -z "$CSC_LINK" ] && unset CSC_LINK CSC_KEY_PASSWORD
+          [ -z "$APPLE_API_KEY_ID" ] && unset APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_API_KEY
+          npm run ${{ matrix.script }} -- "${args[@]}"
+
+      # With signing configured, never ship an installer that isn't validly signed.
+      - name: Verify Windows signature
+        if: runner.os == 'Windows' && env.AZURE_CLIENT_SECRET != ''
+        shell: pwsh
+        env:
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          Get-ChildItem ../executables -Filter *.exe | ForEach-Object {
+            $sig = Get-AuthenticodeSignature $_.FullName
+            "$($_.Name): $($sig.Status) — $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "$($_.Name) is not validly signed ($($sig.Status))." }
+          }
+
+      # electron-builder writes to ../executables (package.json's directories.output). The
+      # latest*.yml files are what electron-updater reads from the Release.
+      - name: Stage build output
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          cp ../executables/*.exe ../executables/*.zip ../executables/*.tar.gz ../executables/*.yml release-assets/ 2>/dev/null || true
+          rm -f release-assets/builder-debug.yml
+
+      - name: Pack the CLI for npm
+        if: runner.os == 'Linux'
+        shell: bash
+        run: npm pack ./cli --pack-destination release-assets
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: caspian-${{ matrix.os }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  github-release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      # A tag push would create a missing environment with no approval rule, so ask for a
+      # variable that only someone who has set it up would have added.
+      - name: Check the release environment was set up
+        if: vars.RELEASE_APPROVAL_CONFIGURED != 'yes'
+        run: |
+          echo "::error::Set up the 'release' environment first (docs/RELEASING.md)."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/release-check.mjs notes "$GITHUB_REF_NAME" > notes.md
+          flags=()
+          [[ "$GITHUB_REF_NAME" == *-* ]] && flags+=(--draft --prerelease)
+          gh release create "$GITHUB_REF_NAME" release-assets/* --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md "${flags[@]}"
+
+  npm:
+    if: github.event_name == 'push'
+    needs: github-release
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # npm Trusted Publishing: no token is stored anywhere
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24 # trusted publishing needs npm 11.5.1 or newer
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: caspian-ubuntu-latest
+          path: release-assets
+      - name: Publish the CLI
+        run: |
+          tag=latest
+          [[ "$GITHUB_REF_NAME" == *-* ]] && tag=next
+          npm publish ./release-assets/caspianmd-caspian-*.tgz --provenance --access public --tag "$tag"

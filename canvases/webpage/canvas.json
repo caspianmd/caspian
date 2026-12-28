@@ -1,0 +1,18 @@
+{
+  "id": "webpage",
+  "name": "Webpage",
+  "version": "1.0.0",
+  "author": "Caspian",
+  "apiVersion": "1",
+  "renderer": "renderer.html",
+  "description": "Embed a website and pin notes to points on it.",
+  "schema": {},
+  "capabilities": ["read-frontmatter", "create-notes", "delete-notes", "canvas-sidecar", "network"],
+  "features": [
+    {
+      "id": "page-url",
+      "label": "Address label",
+      "description": "Shows the URL of the embedded page in the toolbar. Turn off to keep it private on a published copy."
+    }
+  ]
+}

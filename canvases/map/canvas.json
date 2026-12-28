@@ -1,0 +1,18 @@
+{
+  "id": "map",
+  "name": "Map",
+  "version": "1.0.0",
+  "author": "Caspian",
+  "apiVersion": "1",
+  "renderer": "renderer.html",
+  "description": "Pin notes to real-world locations on an interactive map.",
+  "schema": {},
+  "capabilities": ["read-frontmatter", "create-notes", "delete-notes", "canvas-sidecar", "network"],
+  "features": [
+    {
+      "id": "zoom-buttons",
+      "label": "Zoom buttons",
+      "description": "On-screen +/- buttons for zooming the map (scroll and pinch still work without them)."
+    }
+  ]
+}

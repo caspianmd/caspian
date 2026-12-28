@@ -1,0 +1,39 @@
+# Dependencies
+node_modules/
+
+# Build output (NOT build/ — that's electron-builder's buildResources dir
+# and holds icon.png, which needs to be tracked here)
+out/
+dist/
+dist-electron/
+
+# TypeScript build info
+*.tsbuildinfo
+
+# electron-vite transient compiled config
+electron.vite.config.*.mjs
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Editor/OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Saved versions and chat history the app writes beside a canvas. Never commit or ship these.
+canvases/*/versions/
+
+# Electron packaging
+*.exe
+*.dmg
+*.AppImage

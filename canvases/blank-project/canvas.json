@@ -1,0 +1,11 @@
+{
+  "id": "blank-project",
+  "name": "New Project",
+  "version": "1.0.0",
+  "author": "Caspian",
+  "apiVersion": "1",
+  "renderer": "renderer.html",
+  "description": "A new project space. Describe what you want in Chat to begin building it.",
+  "schema": {},
+  "capabilities": []
+}

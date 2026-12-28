@@ -1,0 +1,23 @@
+{
+  "id": "model-viewer",
+  "name": "3D Model",
+  "version": "1.0.0",
+  "author": "Caspian",
+  "apiVersion": "1",
+  "renderer": "renderer.html",
+  "description": "Load a .glb model and drop pins on it — click a pin to open its note.",
+  "schema": {},
+  "capabilities": ["read-frontmatter", "create-notes", "delete-notes", "canvas-sidecar"],
+  "features": [
+    {
+      "id": "reset-view",
+      "label": "Reset view button",
+      "description": "Button that returns the camera to its default framing."
+    },
+    {
+      "id": "auto-rotate",
+      "label": "Auto-rotate toggle",
+      "description": "Button that slowly spins the model on its own."
+    }
+  ]
+}

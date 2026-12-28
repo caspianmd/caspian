@@ -1,0 +1,18 @@
+{
+  "id": "image-anchor",
+  "name": "Image Anchor",
+  "version": "1.0.0",
+  "author": "Caspian",
+  "apiVersion": "1",
+  "renderer": "renderer.html",
+  "description": "Drop pins on any image — a body map, world map, floor plan, or diagram — and link each pin to a note.",
+  "schema": {},
+  "capabilities": ["read-frontmatter", "create-notes", "delete-notes", "canvas-sidecar"],
+  "features": [
+    {
+      "id": "reset-zoom",
+      "label": "Reset zoom button",
+      "description": "Button that returns the image to its default zoom and position."
+    }
+  ]
+}

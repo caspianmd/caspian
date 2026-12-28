@@ -1,0 +1,51 @@
+{
+  "name": "@caspianmd/caspian",
+  "version": "0.5.0",
+  "description": "Caspian in your terminal — a copilot on top of the AI coding CLIs you already have.",
+  "license": "Apache-2.0",
+  "author": "Caspian <hello@caspian.md>",
+  "homepage": "https://github.com/caspianmd/caspian",
+  "keywords": [
+    "ai",
+    "copilot",
+    "cli",
+    "claude-code",
+    "codex",
+    "gemini",
+    "cursor"
+  ],
+  "type": "module",
+  "bin": {
+    "caspian": "dist/src/cli.js"
+  },
+  "files": [
+    "dist/src",
+    "model-table.json"
+  ],
+  "engines": {
+    "node": ">=20.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node scripts/run-tests.mjs dist/test/core.test.js dist/test/compact.test.js dist/test/screen.test.js dist/test/update.test.js dist/test/store.test.js dist/test/sessionReport.test.js dist/test/openrouter.test.js dist/test/oldConfig.test.js dist/test/desktop.test.js dist/test/tasks.test.js dist/test/imports.test.js dist/test/autopilot.test.js dist/test/modelAccess.test.js dist/test/plugins.test.js dist/test/media.test.js dist/test/jsonFile.test.js",
+    "start": "node dist/src/cli.js",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/caspianmd/caspian.git",
+    "directory": "cli"
+  },
+  "dependencies": {
+    "jszip": "^3.10.2"
+  },
+  "bugs": {
+    "url": "https://github.com/caspianmd/caspian/issues"
+  }
+}

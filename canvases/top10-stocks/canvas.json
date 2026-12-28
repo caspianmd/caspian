@@ -1,0 +1,18 @@
+{
+  "id": "top10-stocks",
+  "name": "Top 10 Stocks (alpaca.markets)",
+  "version": "1.0.0",
+  "author": "Caspian",
+  "apiVersion": "1",
+  "renderer": "renderer.html",
+  "description": "Live top-10 US stocks ranked by share price via Alpaca Markets. Pin notes to a ticker — the pin follows it up and down the table, and drops away (then comes right back) whenever it leaves or re-enters the top 10.",
+  "schema": {},
+  "capabilities": ["read-frontmatter", "create-notes", "delete-notes", "canvas-sidecar", "network"],
+  "features": [
+    {
+      "id": "status-indicator",
+      "label": "Connection status",
+      "description": "The live / scanning / error pill for the Alpaca market feed."
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+:root {
+  /* Surfaces */
+  --bg-deep: #10191e;
+  --bg-surface: #172228;
+  --bg-elevated: #203037;
+  --bg-elevated-hover: #293c43;
+  --border: #30434b;
+  --border-soft: #26373e;
+
+  /* Text */
+  --text: #edf3f2;
+  --text-muted: #b1c2c7;
+  --text-faint: #93a8af;
+
+  /* Accent */
+  --cyan: #89cfc5;
+  --cyan-bright: #b4e9df;
+  --cyan-deep: #427f80;
+  --cyan-glow: rgba(137, 207, 197, 0.12);
+  --cyan-glow-strong: rgba(137, 207, 197, 0.3);
+
+  /* Status */
+  --success: #34d399;
+  --success-glow: rgba(52, 211, 153, 0.25);
+  --warning: #fbbf24;
+  --danger: #f87171;
+
+  /* Syntax highlighting (code viewer) */
+  --syn-keyword: #c792ea;
+  --syn-string: #a5d6a7;
+  --syn-number: #f7a072;
+  --syn-comment: #5b6b78;
+  --syn-function: #67e8f9;
+  --syn-type: #fbbf24;
+  --syn-variable: #e6edf3;
+  --syn-property: #8ab4f8;
+  --syn-operator: #8b9aa7;
+  --syn-tag: #f87171;
+  --syn-invalid: #f87171;
+
+  /* Type */
+  --font-sans:
+    'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* Shape */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --radius-button: 12px;
+  --text-body: 15px;
+  --text-small: 13px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-fast: 160ms var(--ease);
+  --transition-med: 260ms var(--ease);
+
+  /* Elevation */
+  --shadow-sm: 0 3px 12px rgba(0, 0, 0, 0.16);
+  --shadow-md: 0 16px 56px rgba(0, 0, 0, 0.28);
+  --shadow-glow: 0 3px 16px rgba(137, 207, 197, 0.16);
+}
+
+/* Light theme is a nice-to-have; dark is default and this is all v1 ships. */
+@media (prefers-color-scheme: light) {
+  :root[data-theme='light'] {
+    --bg-deep: #f4f7f9;
+    --bg-surface: #ffffff;
+    --bg-elevated: #eef2f5;
+    --bg-elevated-hover: #e3e9ed;
+    --border: #d7e0e6;
+    --border-soft: #e5ebee;
+    --text: #10161b;
+    --text-muted: #4c5c67;
+    --text-faint: #8a99a3;
+
+    --syn-keyword: #7b3fbf;
+    --syn-string: #2e7d32;
+    --syn-number: #c2570c;
+    --syn-comment: #8a99a3;
+    --syn-function: #0e7490;
+    --syn-type: #a16207;
+    --syn-variable: #10161b;
+    --syn-property: #1d4ed8;
+    --syn-operator: #4c5c67;
+    --syn-tag: #b91c1c;
+    --syn-invalid: #b91c1c;
+  }
+}

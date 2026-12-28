@@ -1,0 +1,4 @@
+# Launchers shipped as resources/bin (see src/main/cliInstall.ts): the sh one must keep LF
+# endings and the .cmd one CRLF, whatever core.autocrlf the build machine checks out with.
+build/cli-bin/caspian text eol=lf
+build/cli-bin/caspian.cmd text eol=crlf

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Installed with the Caspian desktop app (Windows, for Git Bash and similar shells): runs its
+# bundled caspian CLI on the app's own runtime. resources/bin/ -> ../../Caspian.exe
+dir=$(dirname "$0")
+ELECTRON_RUN_AS_NODE=1 exec "$dir/../../Caspian.exe" "$dir/../cli/dist/src/cli.js" "$@"

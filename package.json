@@ -1,0 +1,165 @@
+{
+  "name": "caspian",
+  "version": "0.5.0",
+  "description": "Caspian — your local AI workbench.",
+  "private": true,
+  "main": "out/main/index.js",
+  "author": "Caspian",
+  "scripts": {
+    "dev": "npm run build:canvases && npm run build:cli && electron-vite dev",
+    "build": "npm run build:canvases && npm run build:cli && electron-vite build",
+    "build:canvases": "node scripts/build-canvases.mjs && node scripts/stage-canvases.mjs",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:linux": "npm run build && electron-builder --linux",
+    "test:users": "esbuild scripts/test-user-registration.ts --bundle --platform=node --format=cjs --external:electron --external:readline/promises --external:*?nodeWorker --outfile=out/test-user-registration.cjs --log-level=warning && node out/test-user-registration.cjs",
+    "test:git-token": "esbuild scripts/test-git-token.ts --bundle --platform=node --format=cjs --outfile=out/test-git-token.cjs --log-level=warning && node out/test-git-token.cjs",
+    "test:planner": "esbuild scripts/test-planner.ts --bundle --platform=node --format=cjs --outfile=out/test-planner.cjs --log-level=warning && node out/test-planner.cjs",
+    "dev:separate": "node scripts/dev-separate.mjs",
+    "test:agent": "esbuild scripts/test-agent.ts --bundle --platform=node --format=cjs --outfile=out/test-agent.cjs --log-level=warning && node out/test-agent.cjs",
+    "test:runtime": "esbuild scripts/test-runtime-check.ts --bundle --platform=node --format=cjs --external:electron --outfile=out/test-runtime-check.cjs --log-level=warning && electron out/test-runtime-check.cjs && node -e \"process.stdout.write(require('fs').readFileSync('out/test-runtime-check.log','utf8'))\"",
+    "test:project-naming": "esbuild scripts/test-project-naming.ts --bundle --platform=node --format=cjs --external:electron --outfile=out/test-project-naming.cjs --log-level=warning && node out/test-project-naming.cjs",
+    "test:user-data": "esbuild scripts/test-user-data.ts --bundle --platform=node --format=cjs --alias:electron=./scripts/electron-stub.js --outfile=out/test-user-data.cjs --log-level=warning && node out/test-user-data.cjs",
+    "test:old-config": "esbuild scripts/test-old-config.ts --bundle --platform=node --format=cjs --alias:electron=./scripts/electron-stub.js --external:readline/promises --external:*?nodeWorker --outfile=out/test-old-config.cjs --log-level=warning && node out/test-old-config.cjs",
+    "test:versions": "esbuild scripts/test-versions.ts --bundle --platform=node --format=cjs --outfile=out/test-versions.cjs --log-level=warning && node out/test-versions.cjs",
+    "test:sidecar": "esbuild scripts/test-sidecar.ts --bundle --platform=node --format=cjs --external:electron --external:*?nodeWorker --outfile=out/test-sidecar.cjs --log-level=warning && node out/test-sidecar.cjs",
+    "test:skill-workflow": "esbuild scripts/test-skill-workflow.ts --bundle --platform=node --format=cjs --external:electron --external:readline/promises --external:*?nodeWorker --outfile=out/test-skill-workflow.cjs --log-level=warning && node out/test-skill-workflow.cjs",
+    "test:workspace-mode": "esbuild scripts/test-workspace-mode.ts --bundle --platform=node --format=cjs --outfile=out/test-workspace-mode.cjs --log-level=warning && node out/test-workspace-mode.cjs",
+    "build:cli": "node scripts/build-cli.mjs",
+    "test": "node scripts/test-all.mjs"
+  },
+  "dependencies": {
+    "@codemirror/language-data": "^6.5.2",
+    "chokidar": "^3.6.0",
+    "electron-updater": "^6.8.9",
+    "gray-matter": "^4.0.3",
+    "jszip": "^3.10.1",
+    "openai": "^7.10.0",
+    "sql.js": "^1.14.2",
+    "yaml": "^2.5.0"
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.0",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.12.4",
+    "@codemirror/state": "^6.7.1",
+    "@codemirror/view": "^6.43.9",
+    "@lezer/highlight": "^1.2.3",
+    "@lezer/markdown": "^1.7.2",
+    "@types/leaflet": "^1.9.22",
+    "@types/node": "^20.14.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@types/sql.js": "^1.4.11",
+    "@types/three": "^0.166.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "electron": "^31.1.0",
+    "electron-builder": "^26.15.3",
+    "electron-vite": "^2.3.0",
+    "esbuild": "^0.23.0",
+    "leaflet": "^1.9.4",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0",
+    "three": "^0.166.0",
+    "typescript": "^5.5.0",
+    "vite": "^5.3.0"
+  },
+  "build": {
+    "appId": "com.caspian.app",
+    "productName": "Caspian",
+    "directories": {
+      "output": "../executables",
+      "buildResources": "build"
+    },
+    "afterPack": "build/afterPack.cjs",
+    "files": [
+      "out/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "dist/canvases",
+        "to": "canvases",
+        "filter": [
+          "**/*",
+          "!**/versions/**"
+        ]
+      },
+      {
+        "from": "app-icon.png",
+        "to": "app-icon.png"
+      },
+      {
+        "from": "cli",
+        "to": "cli",
+        "filter": [
+          "package.json",
+          "model-table.json",
+          "dist/src/**/*"
+        ]
+      },
+      {
+        "from": "build/cli-bin",
+        "to": "bin"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE"
+      },
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "THIRD_PARTY_NOTICES.md"
+      }
+    ],
+    "publish": {
+      "provider": "github",
+      "owner": "caspianmd",
+      "repo": "caspian"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "zip"
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Canvases you allow can show live video from your camera."
+      },
+      "artifactName": "${productName}-${version}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "tar.gz"
+      ],
+      "icon": "build/icon.png",
+      "category": "Office",
+      "artifactName": "${productName}-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  },
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/caspianmd/caspian",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/caspianmd/caspian.git"
+  },
+  "bugs": {
+    "url": "https://github.com/caspianmd/caspian/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
