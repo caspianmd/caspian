@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { chargedText, estimateCostText } from '../../../cli/src/hostedEstimate.js'
+import { meterRunCost } from '../canvas/runCost'
 import { assertOutsideInstallDir } from '../vault/installDir'
 import { openrouterKeySource, saveOpenrouterKey } from '../../../cli/src/openrouter.js'
 import { commitImport, copyImportLinks, importLibrary, importedItems, listImports, prepareImport, previewImport, renderImportedItem } from '../../../cli/src/imports/store.js'
@@ -26,6 +28,7 @@ import {
   type LocalAgentId,
   type DatabaseInfo,
   type ProjectSettings,
+  type CanvasBuildEstimate,
   type CanvasDesignImage,
   type CanvasChatFile,
   type DesignStartOpts,
@@ -620,14 +623,19 @@ export function registerIpcHandlers(
       }
       logEvent('BUILD start', `"${title}"${opts?.repo ? ` from repo ${opts.repo.tempId}` : ''}`)
       let record: Awaited<ReturnType<typeof designCanvasFromPrompt>>
+      let charged: { costUsd?: number; estimate: CanvasBuildEstimate | null }
       try {
-        record = await designCanvasFromPrompt(state, title, description, emit, apiUrl, images, opts)
+        const estimate = await estimateDesignFromPromptCost(title, description, apiUrl, opts?.modelOverride, opts?.repo?.tempId).catch(() => null)
+        const run = await meterRunCost(() => designCanvasFromPrompt(state, title, description, emit, apiUrl, images, opts))
+        record = run.result
+        charged = { costUsd: run.costUsd, estimate }
       } catch (err) {
         logEvent(`BUILD FAILED "${title}"`, err)
         throw err
       }
       logEvent('BUILD done', `"${title}" -> ${record.id}`)
       void postCopilotSummary(record.id, { kind: 'created', title, description })
+        .then(() => postRunCost(record.id, 'build', charged.costUsd, charged.estimate))
       return await toInstanceView(state, record)
     }
   )
@@ -685,7 +693,9 @@ export function registerIpcHandlers(
       // Read-only Context tab for as long as the model works on this project.
       logEvent('REVISE start', `${canvasId}: ${instruction.slice(0, 200)}`)
       try {
-        await withContextBusy(state, canvasId, () => reviseCanvasFromPrompt(state, canvasId, instruction, emit, opts))
+        const estimate = await estimateReviseFromPromptCost(state, canvasId, instruction, opts?.modelOverride).catch(() => null)
+        const { costUsd } = await meterRunCost(() => withContextBusy(state, canvasId, () => reviseCanvasFromPrompt(state, canvasId, instruction, emit, opts)))
+        await postRunCost(canvasId, 'change', costUsd, estimate)
       } catch (err) {
         logEvent(`REVISE FAILED ${canvasId}`, err)
         throw err
@@ -918,9 +928,10 @@ export function registerIpcHandlers(
     async (_e, canvasId: string, turnId: string, modelOverride?: AiModelOverride) => {
       const { dir, msg } = await pendingDataTurn(canvasId, turnId)
       return cancellableCopilotTurn(canvasId, async (signal) => {
-        const answer = await answerDataQuestion(state, canvasId, msg.question!, msg.dataQueries!, { modelOverride, signal })
+        const estimate = await estimateDataAnswerCost(state, canvasId, msg.question!, msg.dataResultChars ?? 0, modelOverride).catch(() => null)
+        const { result: answer, costUsd } = await meterRunCost(() => answerDataQuestion(state, canvasId, msg.question!, msg.dataQueries!, { modelOverride, signal }))
         if (signal.aborted) throw new Error('Copilot stopped.')
-        const patch = { kind: 'answer' as const, text: answer }
+        const patch = { kind: 'answer' as const, text: costUsd === undefined ? answer : `${answer}\n\n_${chargedNote('answer', costUsd, estimate)}_` }
         await updateCopilotMessage(dir, turnId, patch)
         return { ...msg, ...patch }
       })
@@ -1013,6 +1024,21 @@ export function registerIpcHandlers(
     const dir = state.canvasManager.sourceDirFor(canvasId)
     if (!text || !dir) return
     await appendCopilotMessage(dir, { role: 'assistant', text, kind: 'summary' }).catch(() => undefined)
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(IPC.onCopilotChatChanged, { canvasId })
+    }
+  }
+
+  const chargedNote = (what: 'build' | 'change' | 'answer', costUsd: number, estimate: CanvasBuildEstimate | null): string => {
+    const guessed = estimate && !estimate.localAgent ? ` The estimate was ${estimateCostText(estimate)}.` : ''
+    return `OpenRouter charged ${chargedText(costUsd)} for this ${what}.${guessed}`
+  }
+
+  /** Puts what OpenRouter charged for a run into the project's chat, to set against the estimate. */
+  const postRunCost = async (canvasId: string, what: 'build' | 'change', costUsd: number | undefined, estimate: CanvasBuildEstimate | null): Promise<void> => {
+    const dir = state.canvasManager.sourceDirFor(canvasId)
+    if (costUsd === undefined || !dir) return
+    await appendCopilotMessage(dir, { role: 'assistant', text: chargedNote(what, costUsd, estimate), kind: 'summary' }).catch(() => undefined)
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send(IPC.onCopilotChatChanged, { canvasId })
     }

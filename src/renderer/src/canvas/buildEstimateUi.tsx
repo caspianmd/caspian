@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { estimateCostText } from '../../../../cli/src/hostedEstimate'
 import { CASPIAN_PRO, LOCAL_AGENTS, proTextModels, type AiModelOverride, type BuildRouteOption, type CanvasBuildEstimate, type CanvasDesignProgress, type RouteTier } from '@shared/ipc'
 import { Icon } from '../components/icons'
 import { api } from '../lib/api'
@@ -185,7 +186,7 @@ export function BuildConfirmCard({
   // The tool that will actually run it: the estimate's, when a low pick was skipped for another.
   const localAgent = LOCAL_AGENTS.find((a) => a.id === (source !== 'caspian-pro' && liveEstimate?.localAgent ? liveEstimate.localAgent : source))
   const costValue = (e: CanvasBuildEstimate): string =>
-    localAgent ? `On your ${localAgent.label} plan` : source === 'open-source' ? 'Free, on this computer' : source === 'caspian-pro' ? fmtUsd(e.costUsd) : '—'
+    localAgent ? `On your ${localAgent.label} plan` : source === 'open-source' ? 'Free, on this computer' : source === 'caspian-pro' ? estimateCostText(e) : '—'
   // An open-source model runs on this computer: slower and weaker at changes than a hosted one,
   // and without small steps — said plainly, and accepted with a tick before Proceed unlocks.
   const canProceed = !!source && (source !== 'open-source' || ossAccepted)
@@ -254,6 +255,7 @@ export function BuildConfirmCard({
       </div>
       <div style={{ fontSize: compact ? 9.5 : 11, color: 'var(--text-faint)', maxWidth: rowWidth }}>
         A rough estimate from typical usage, not a guaranteed cost — actual spend may vary.
+        {source === 'caspian-pro' && liveEstimate?.costHighUsd !== undefined && ' More steps cost more.'}
       </div>
       {source === 'open-source' && (
         <div
@@ -350,7 +352,7 @@ export function RouteOptionsCard({
   }, [])
 
   const costOf = (o: BuildRouteOption): string =>
-    o.costUsd !== undefined ? `~${fmtUsd(o.costUsd)}` : o.override.localAgent ? `On your ${o.billing}` : fmtUsd(o.estimate.costUsd)
+    o.costUsd !== undefined ? `~${fmtUsd(o.costUsd)}` : o.override.localAgent ? `On your ${o.billing}` : estimateCostText(o.estimate)
 
   return (
     <div

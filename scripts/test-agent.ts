@@ -12,6 +12,7 @@ import {
   type ProjectFiles,
   type RunTurn
 } from '../src/main/canvas/projectAgent'
+import { meterRunCost, noteRunCost } from '../src/main/canvas/runCost'
 
 let passed = 0
 async function test(name: string, fn: () => Promise<void> | void): Promise<void> {
@@ -243,6 +244,20 @@ async function main(): Promise<void> {
     // A small window: the per-turn history is capped at half of it, so input grows linearly.
     const small = estimateAgentRun({ kind: 'build', fixedInputTokens: 10_000, readTokens: 200_000, outputTokens: 200_000, contextWindowTokens: 40_000 })
     assert.ok(small.inputTokens <= small.turns * (10_000 + 20_000), String(small.inputTokens))
+  })
+
+  await test('a run’s OpenRouter cost is summed, and overlapping runs stay apart', async () => {
+    const spend = (costs: unknown[]) => meterRunCost(async () => {
+      for (const c of costs) {
+        await new Promise((r) => setTimeout(r, 1))
+        noteRunCost(c)
+      }
+    })
+    const [a, b, none, partial] = await Promise.all([spend([0.01, 0.02]), spend([0.5]), spend([]), spend([0.1, undefined])])
+    assert.equal(a.costUsd?.toFixed(2), '0.03')
+    assert.equal(b.costUsd, 0.5)
+    assert.equal(none.costUsd, undefined)
+    assert.equal(partial.costUsd, undefined)
   })
 
   console.log(`\n${passed} passed`)

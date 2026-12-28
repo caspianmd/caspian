@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { addUsage, runBuiltinAgent } from '../src/builtinAgent.js'
+import { modelTableCachePath } from '../src/config.js'
+import { hostedCostText, hostedEstimate, type Session } from '../src/copilot.js'
+import { chargedText, estimateCostText, estimateHostedRun, estimateRangeText, TINY_USD } from '../src/hostedEstimate.js'
+
+const prices = { inputPerM: 0.75, outputPerM: 3.75 }
+const run = (promptChars: number, repoTokens: number) =>
+  estimateHostedRun({ fixedChars: 3600, promptChars, repoTokens, contextWindowTokens: 1_000_000, maxOutputTokens: 32_000, prices })
+
+test('a small request is most likely under 1¢', () => {
+  const e = run(60, 100)
+  assert.ok(e.inputTokens.low < 1200, `${e.inputTokens.low}`)
+  assert.ok(e.costUsd.typical < TINY_USD)
+  assert.ok(e.costUsd.low < e.costUsd.typical && e.costUsd.typical < e.costUsd.high)
+  assert.match(estimateRangeText(e.costUsd.low, e.costUsd.high), /^under 1¢ to about \$0\.0\d$/)
+})
+
+test('a medium request costs more than a small one', () => {
+  const small = run(60, 100)
+  const medium = run(12_000, 60_000)
+  assert.ok(medium.inputTokens.typical > small.inputTokens.typical * 3)
+  assert.ok(medium.costUsd.typical >= TINY_USD)
+  assert.ok(medium.costUsd.high > small.costUsd.high)
+})
+
+test('a large request gets more steps and a much higher range', () => {
+  const medium = run(12_000, 60_000)
+  const large = run(200_000, 500_000)
+  assert.ok(large.steps.high > medium.steps.high)
+  assert.ok(large.inputTokens.low > 50_000)
+  assert.ok(large.costUsd.low > TINY_USD)
+  assert.match(estimateRangeText(large.costUsd.low, large.costUsd.high), /^about \$[\d.]+ to \$[\d.]+$/)
+})
+
+test('how estimates and charges are written', () => {
+  assert.equal(estimateRangeText(0.001, 0.009), 'under 1¢')
+  assert.equal(estimateRangeText(0.021, 0.3), 'about $0.02 to $0.30')
+  assert.equal(estimateRangeText(0.021, 0.022), 'about $0.02')
+  assert.equal(estimateCostText({ costUsd: 0.004 }), 'under 1¢')
+  assert.equal(estimateCostText({ costUsd: 0.2, costLowUsd: 0.05, costHighUsd: 0.6 }), 'about $0.05 to $0.60')
+  assert.equal(chargedText(0.00123), '$0.0012')
+  assert.equal(chargedText(0.00001), 'under $0.0001')
+  assert.equal(chargedText(0.25), '$0.25')
+})
+
+test('a model missing from the price table is priced at default rates and says so', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'caspian-estimate-'))
+  const before = process.env.CASPIAN_HOME
+  process.env.CASPIAN_HOME = home
+  try {
+    // A fresh cached table, so nothing is fetched.
+    await writeFile(modelTableCachePath(), JSON.stringify({ pricing: { gemini: { 'gemini-3.8-flash': { inputPerM: 0.75, outputPerM: 3.75, tokensPerSec: 110 } } } }))
+    const session = { cwd: home, allowShell: false, repo: { totalTokens: 100 } } as unknown as Session
+    const listed = await hostedEstimate(session, { kind: 'caspian-pro', model: 'google/gemini-3.8-flash' }, 'hello', 'edit')
+    const unlisted = await hostedEstimate(session, { kind: 'caspian-pro', model: 'nobody/unheard-of' }, 'hello', 'edit')
+    assert.equal(listed.defaultRates, false)
+    assert.equal(unlisted.defaultRates, true)
+    assert.ok(unlisted.costUsd.high > 0)
+    assert.doesNotMatch(hostedCostText(listed), /default rates/)
+    assert.match(hostedCostText(unlisted), /default rates/)
+  } finally {
+    if (before === undefined) delete process.env.CASPIAN_HOME
+    else process.env.CASPIAN_HOME = before
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('a run’s cost is what OpenRouter reports, summed over its steps', async () => {
+  const events = [
+    { choices: [{ delta: { content: 'Hi' }, finish_reason: 'stop' }] },
+    { choices: [], usage: { prompt_tokens: 40, completion_tokens: 2, cost: 0.0012 } }
+  ]
+  const realFetch = globalThis.fetch
+  const key = process.env.OPENROUTER_API_KEY
+  process.env.OPENROUTER_API_KEY = 'sk-or-test'
+  globalThis.fetch = (async () => new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n')) as typeof fetch
+  try {
+    const result = await runBuiltinAgent({
+      engine: { kind: 'caspian-pro', model: 'google/gemini-3.8-flash' },
+      prompt: 'hello', cwd: os.tmpdir(), mode: 'ask', allowShell: false, onText: () => undefined, onTool: () => undefined
+    })
+    assert.equal(result.usage?.costUsd, 0.0012)
+  } finally {
+    globalThis.fetch = realFetch
+    if (key === undefined) delete process.env.OPENROUTER_API_KEY
+    else process.env.OPENROUTER_API_KEY = key
+  }
+  const step = { inputTokens: 1, outputTokens: 1, costUsd: 0.5 }
+  assert.equal(addUsage(addUsage(undefined, step), step).costUsd, 1)
+  // One step without a figure means there is no true total to show.
+  assert.equal(addUsage(addUsage(undefined, { inputTokens: 1, outputTokens: 1 }), step).costUsd, undefined)
+})

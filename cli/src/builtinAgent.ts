@@ -85,7 +85,7 @@ interface Turn {
   text: string
   toolCalls: ToolCall[]
   truncated: boolean
-  usage?: { inputTokens: number; outputTokens: number }
+  usage?: { inputTokens: number; outputTokens: number; costUsd?: number }
 }
 
 const MAX_OUTPUT_TOKENS = 8000
@@ -127,7 +127,7 @@ async function proTurn(model: string, messages: ChatMessage[], tools: ToolDef[],
       if (data === '[DONE]') continue
       let chunk: {
         choices?: { delta?: { content?: string; tool_calls?: { index: number; id?: string; function?: { name?: string; arguments?: string } }[] }; finish_reason?: string | null }[]
-        usage?: { prompt_tokens?: number; completion_tokens?: number }
+        usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number }
         error?: { message?: string }
       }
       try {
@@ -136,7 +136,10 @@ async function proTurn(model: string, messages: ChatMessage[], tools: ToolDef[],
         continue
       }
       if (chunk.error) throw new Error(`OpenRouter: ${chunk.error.message ?? 'the model failed'}.`)
-      if (chunk.usage) usage = { inputTokens: chunk.usage.prompt_tokens ?? 0, outputTokens: chunk.usage.completion_tokens ?? 0 }
+      if (chunk.usage) {
+        const { prompt_tokens, completion_tokens, cost } = chunk.usage
+        usage = { inputTokens: prompt_tokens ?? 0, outputTokens: completion_tokens ?? 0, ...(typeof cost === 'number' ? { costUsd: cost } : {}) }
+      }
       const choice = chunk.choices?.[0]
       if (!choice) continue
       if (choice.finish_reason) finish = choice.finish_reason
@@ -401,7 +404,8 @@ export interface BuiltinRunRequest {
 export interface BuiltinRunResult {
   text: string
   edited: string[]
-  usage?: { inputTokens: number; outputTokens: number }
+  /** `costUsd` is what OpenRouter says it charged; absent when any step didn't report it. */
+  usage?: { inputTokens: number; outputTokens: number; costUsd?: number }
   turns: number
 }
 
@@ -415,6 +419,21 @@ const SYSTEM = (cwd: string, mode: 'ask' | 'edit', shell: boolean): string =>
     'Keep changes minimal and in the style of the surrounding code. Don’t invent files or APIs — check they exist.',
     'When you are done, call finish with a short summary of what you did (or your answer). If a tool returns an error, fix the call and try again.'
   ].join('\n')
+
+/** Sums a run's steps. A total cost is only kept while every step has reported one. */
+export function addUsage(total: BuiltinRunResult['usage'], step: NonNullable<BuiltinRunResult['usage']>): NonNullable<BuiltinRunResult['usage']> {
+  const costUsd = step.costUsd !== undefined && (!total || total.costUsd !== undefined) ? (total?.costUsd ?? 0) + step.costUsd : undefined
+  return {
+    inputTokens: (total?.inputTokens ?? 0) + step.inputTokens,
+    outputTokens: (total?.outputTokens ?? 0) + step.outputTokens,
+    ...(costUsd !== undefined ? { costUsd } : {})
+  }
+}
+
+/** The size of what every step sends besides the request itself: system prompt and tools. */
+export function fixedPromptChars(cwd: string, mode: 'ask' | 'edit', allowShell: boolean): number {
+  return SYSTEM(cwd, mode, mode === 'edit' && allowShell).length + JSON.stringify(toolsFor(mode, allowShell)).length
+}
 
 export async function runBuiltinAgent(req: BuiltinRunRequest): Promise<BuiltinRunResult> {
   const problem = await engineProblem(req.engine)
@@ -431,7 +450,8 @@ export async function runBuiltinAgent(req: BuiltinRunRequest): Promise<BuiltinRu
   for (let i = 1; i <= MAX_TURNS; i++) {
     if (req.signal?.aborted) throw new Error('Stopped.')
     const reply = await turn(req.engine.model, messages, tools, req.onText, req.signal)
-    if (reply.usage) usage = { inputTokens: (usage?.inputTokens ?? 0) + reply.usage.inputTokens, outputTokens: (usage?.outputTokens ?? 0) + reply.usage.outputTokens }
+    if (reply.usage) usage = addUsage(usage, reply.usage)
+    else if (usage) delete usage.costUsd
     if (reply.text.trim()) finalText = reply.text.trim()
     if (!reply.toolCalls.length) {
       if (reply.truncated) throw new Error('The model’s reply was cut off at its length limit. Try a smaller request.')

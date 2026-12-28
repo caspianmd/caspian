@@ -448,6 +448,9 @@ export interface CanvasBuildEstimate {
    *  table keyed by provider/model. 0 for a model/provider this build has no pricing
    *  entry for (the UI then shows tokens only, no $ figure). */
   costUsd: number
+  /** Set for runs that can take more or fewer steps: the estimate is this range. */
+  costLowUsd?: number
+  costHighUsd?: number
   estimatedSeconds: number
   /** How many model calls the build is planned to run as — varies by model (a lower
    *  output-token cap needs more, smaller steps; see `planBuildSteps` in designCanvas.ts). */

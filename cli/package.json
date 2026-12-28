@@ -28,7 +28,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node scripts/run-tests.mjs dist/test/core.test.js dist/test/compact.test.js dist/test/screen.test.js dist/test/update.test.js dist/test/store.test.js dist/test/sessionReport.test.js dist/test/openrouter.test.js dist/test/oldConfig.test.js dist/test/desktop.test.js dist/test/tasks.test.js dist/test/imports.test.js dist/test/autopilot.test.js dist/test/modelAccess.test.js dist/test/plugins.test.js dist/test/media.test.js dist/test/jsonFile.test.js",
+    "test": "npm run build && node scripts/run-tests.mjs dist/test/core.test.js dist/test/compact.test.js dist/test/screen.test.js dist/test/update.test.js dist/test/store.test.js dist/test/sessionReport.test.js dist/test/openrouter.test.js dist/test/oldConfig.test.js dist/test/desktop.test.js dist/test/tasks.test.js dist/test/imports.test.js dist/test/autopilot.test.js dist/test/modelAccess.test.js dist/test/plugins.test.js dist/test/media.test.js dist/test/jsonFile.test.js dist/test/hostedEstimate.test.js",
     "start": "node dist/src/cli.js",
     "prepack": "npm run build",
     "prepublishOnly": "npm test"

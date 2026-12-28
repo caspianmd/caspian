@@ -1,5 +1,7 @@
 import { localTriage, cliModelTable, runCheapestLocalModel } from './localAutopilot'
 import { priceModel } from '../../../cli/src/estimate.js'
+import { costOf } from '../../../cli/src/hostedEstimate.js'
+import { noteRunCost } from './runCost'
 import { modelForTier } from '../../../cli/src/routing.js'
 import { readConfig as readCliConfig } from '../../../cli/src/config.js'
 import { imageModelsOn, videoModelsOn, type MediaRequest } from '../../../cli/src/mediaGen.js'
@@ -1515,6 +1517,7 @@ async function runOpenAI(
       const choice = chunk.choices[0]
       if (choice?.finish_reason) finish = choice.finish_reason
       if (chunk.usage) {
+        noteRunCost((chunk.usage as { cost?: unknown }).cost)
         onUsage?.({ promptTokens: chunk.usage.prompt_tokens, completionTokens: chunk.usage.completion_tokens })
       }
       const delta = choice?.delta?.content ?? ''
@@ -1603,7 +1606,10 @@ async function runAgentTurn(
     let finish: string | null | undefined
     const calls: { id: string; name: string; arguments: string }[] = []
     for await (const chunk of stream) {
-      if (chunk.usage) usage = { promptTokens: chunk.usage.prompt_tokens, completionTokens: chunk.usage.completion_tokens }
+      if (chunk.usage) {
+        noteRunCost((chunk.usage as { cost?: unknown }).cost)
+        usage = { promptTokens: chunk.usage.prompt_tokens, completionTokens: chunk.usage.completion_tokens }
+      }
       const choice = chunk.choices[0]
       if (!choice) continue
       if (choice.finish_reason) finish = choice.finish_reason
@@ -2045,13 +2051,21 @@ function withCancellation<T>(promise: Promise<T>): Promise<T> {
 /** A project-agent run as the confirm card's estimate. Time: writing at the model's speed, a
  *  few seconds' overhead per turn, and about two runtime checks of every page. Input is
  *  counted at full price — providers' prompt caching usually makes the repeated part cheaper. */
-function agentEstimate(run: AgentRunEstimate, pricing: { inputPerM: number; outputPerM: number; tokensPerSec: number }, model: ResolvedModelConfig, pages: number): CanvasBuildEstimate {
+function agentEstimate(size: Parameters<typeof estimateAgentRun>[0], pricing: { inputPerM: number; outputPerM: number; tokensPerSec: number }, model: ResolvedModelConfig, pages: number): CanvasBuildEstimate {
   const RUNTIME_CHECK_SEC_PER_PAGE = 3
+  const run = estimateAgentRun(size)
+  // How much it reads and writes is the unknown, and with it the number of steps.
+  const costWith = (read: number, write: number): number => {
+    const r = estimateAgentRun({ ...size, readTokens: Math.round(size.readTokens * read), outputTokens: Math.round(size.outputTokens * write) })
+    return costOf(r.inputTokens, r.outputTokens, pricing)
+  }
   return {
     inputTokens: run.inputTokens,
     outputTokens: run.outputTokens,
     totalTokens: run.inputTokens + run.outputTokens,
-    costUsd: (run.inputTokens / 1e6) * pricing.inputPerM + (run.outputTokens / 1e6) * pricing.outputPerM,
+    costUsd: costOf(run.inputTokens, run.outputTokens, pricing),
+    costLowUsd: costWith(0.3, 0.4),
+    costHighUsd: costWith(2, 2.5),
     estimatedSeconds: Math.round(run.outputTokens / pricing.tokensPerSec + run.turns * STEP_OVERHEAD_SEC + 2 * pages * RUNTIME_CHECK_SEC_PER_PAGE),
     steps: run.turns,
     provider: model.provider,
@@ -2084,7 +2098,7 @@ export async function estimateDesignFromPromptCost(
   const desired = estimateBuildOutputTokens(briefSection.length)
   if ((await readAppPrefs()).projectAgent && !model.localAgent && !model.openSource) {
     // The project agent writes the app in small pieces over many short turns (see runAgentOnProject).
-    const run = estimateAgentRun({
+    return agentEstimate({
       kind: 'build',
       fixedInputTokens:
         Math.ceil((SYSTEM_PROMPT.length + AGENT_SYSTEM_ADDENDUM.length + AGENT_NEW_PROJECT_ADDENDUM.length + briefSection.length) / CHARS_PER_TOKEN) +
@@ -2092,8 +2106,7 @@ export async function estimateDesignFromPromptCost(
       readTokens: Math.round(desired * 0.3),
       outputTokens: desired,
       contextWindowTokens: capability.contextWindow
-    })
-    return agentEstimate(run, lookupPricing(table, model.provider, model.model), model, 1)
+    }, lookupPricing(table, model.provider, model.model), model, 1)
   }
   const budget = callOutputBudget(capability)
   const baseInput = Math.ceil((SYSTEM_PROMPT.length + briefSection.length) / CHARS_PER_TOKEN)
@@ -3268,7 +3281,7 @@ export async function estimateReviseFromPromptCost(
   if ((await readAppPrefs()).projectAgent && !model.localAgent) {
     // The project agent reads what it needs and edits in small pieces (see reviseWithAgent).
     const sourceTokens = Math.ceil((source.length + backendSource.length) / CHARS_PER_TOKEN)
-    const run = estimateAgentRun({
+    return agentEstimate({
       kind: 'change',
       fixedInputTokens:
         Math.ceil((SYSTEM_PROMPT.length + AGENT_SYSTEM_ADDENDUM.length + background.length + instruction.length + PAGES_PROMPT_SECTION.length + 800) / CHARS_PER_TOKEN) +
@@ -3276,8 +3289,7 @@ export async function estimateReviseFromPromptCost(
       readTokens: Math.min(sourceTokens, Math.max(3000, Math.round(sourceTokens * 0.5))),
       outputTokens: Math.min(16_000, 1500 + Math.round(sourceTokens * 0.08) + Math.ceil(instruction.length / CHARS_PER_TOKEN) * 3),
       contextWindowTokens: capability.contextWindow
-    })
-    return agentEstimate(run, lookupPricing(table, model.provider, model.model), model, 1 + (manifest.pages?.length ?? 0))
+    }, lookupPricing(table, model.provider, model.model), model, 1 + (manifest.pages?.length ?? 0))
   }
   // No model call here, so no real plan: one step when the change (sized like the current
   // source, for a full rewrite) fits in one call with the whole source, else split.

@@ -142,6 +142,12 @@ then says what it did. Routing is off while one is in use; `/use auto` goes back
 An open-source change always asks first, with its estimated time, since it runs on this computer
 and is usually slower and weaker than a hosted model.
 
+An OpenRouter run's pre-flight is an estimate worked out from the prompt about to be sent and the
+model's list prices, shown as a range because an agent can take more or fewer steps. When a run
+will most likely cost under 1¢, caspian goes ahead without asking, unless `--shell` is on, the
+folder isn't a git repository, or no price is listed for the model. After the run it prints what
+OpenRouter says it charged, next to the estimate.
+
 ### Turning tools and models off
 
 The desktop app's **AI models** drawer (right sidebar) lists every tool and model, with a

@@ -18,5 +18,5 @@
       "@shared/*": ["shared/*"]
     }
   },
-  "include": ["src/renderer/src/**/*", "shared/**/*", "cli/src/imports/types.ts", "cli/src/modelAccessTypes.ts", "cli/src/proModels.ts", "cli/src/openSourceCatalog.ts", "cli/src/links.ts"]
+  "include": ["src/renderer/src/**/*", "shared/**/*", "cli/src/imports/types.ts", "cli/src/modelAccessTypes.ts", "cli/src/proModels.ts", "cli/src/openSourceCatalog.ts", "cli/src/links.ts", "cli/src/hostedEstimate.ts"]
 }

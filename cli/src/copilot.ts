@@ -1,7 +1,7 @@
 import { localDecisionRoutes, runLocalDecision } from './localAutopilot.js'
 import { spawnSync } from 'child_process'
 import { projectMcpFile, repoConfigBlock, runAgent, shellBlock } from './agentRun.js'
-import { ENGINE_LABEL, engineModelLabel, engineProblem, engineText, runBuiltinAgent, type Engine } from './builtinAgent.js'
+import { ENGINE_LABEL, engineModelLabel, engineProblem, engineText, fixedPromptChars, runBuiltinAgent, type Engine } from './builtinAgent.js'
 import { OPEN_SOURCE_MODELS } from './openSourceCatalog.js'
 import { lookupKey, type PricedModel } from './estimate.js'
 import { AGENTS, agentInfo, blockedBy, detectAccess, findExecutable, modelName, parseAgentId, withPlanOverride, type Access, type AgentId, type Billing, type Blocked } from './agents.js'
@@ -15,6 +15,7 @@ import { readModelAccess } from './modelAccess.js'
 import { readMemory, writeMemory } from './store/memory.js'
 import { runTextCall } from './textCall.js'
 import { estimateChange, getModelTable, priceModel, type Estimate, type ModelTable } from './estimate.js'
+import { chargedText, estimateHostedRun, estimateRangeText, TINY_USD, type HostedEstimate } from './hostedEstimate.js'
 import { calibrate, calibrationFor, MIN_RUNS, recordRun } from './calibration.js'
 import { baselineOf, bothSidesText, currentRequest, recordCall, sessionSavings, setBilling, startRequest, type Baseline } from './savings.js'
 import type { SessionStore, Summarizer } from './store/session.js'
@@ -774,12 +775,58 @@ function enginePriced(table: ModelTable, e: Engine): PricedModel {
   }
 }
 
-/** The pre-flight for the built-in agent: one column, plus — for an open-source model — a plain
- *  warning that has to be accepted (even with pre-flight off), since it runs on this computer:
- *  slower, and usually weaker at code changes than a hosted model. False = cancelled. */
+/** The estimate for an OpenRouter run, from the prompt about to be sent. */
+export async function hostedEstimate(session: Session, e: Engine, toolPrompt: string, mode: 'ask' | 'edit'): Promise<HostedEstimate & { defaultRates: boolean }> {
+  const priced = enginePriced(await getModelTable(), e)
+  const est = estimateHostedRun({
+    fixedChars: fixedPromptChars(session.cwd, mode, session.allowShell),
+    promptChars: toolPrompt.length,
+    repoTokens: session.repo.totalTokens,
+    contextWindowTokens: priced.capability.contextWindow,
+    maxOutputTokens: priced.capability.maxOutputTokens,
+    prices: priced.pricing
+  })
+  // A model added from OpenRouter is priced from its own listing, not the table's defaults.
+  const added = (readModelAccess().addedModels ?? []).some((m) => m.id === e.model && m.inputPerM !== undefined && m.outputPerM !== undefined)
+  return { ...est, defaultRates: !priced.pricedAs && !added }
+}
+
+export const hostedCostText = (est: HostedEstimate & { defaultRates: boolean }): string =>
+  `${estimateRangeText(est.costUsd.low, est.costUsd.high)}${est.defaultRates ? ' (no price listed for this model; default rates)' : ''}`
+
+/** The pre-flight for an OpenRouter run. A run that will most likely cost under 1¢ goes ahead
+ *  without asking, unless it may run commands or there is no git to undo its edits with. */
+async function hostedPreflight(session: Session, e: Engine, est: HostedEstimate & { defaultRates: boolean }): Promise<boolean> {
+  const tiny = est.costUsd.typical < TINY_USD && !est.defaultRates && !session.allowShell && session.repo.isGit
+  if (tiny) {
+    info(dim(`Estimated cost: ${hostedCostText(est)}, most likely under 1¢, so not asking first.`))
+    return true
+  }
+  const tokens = (r: { low: number; high: number }): string => `~${formatTokens(r.low)} to ~${formatTokens(r.high)}`
+  const rows = ['Tool', 'Model', 'Billing', 'Steps', 'Tokens in', 'Tokens out', 'Cost']
+  const cells = [
+    ENGINE_LABEL[e.kind],
+    engineModelLabel(e),
+    'your OpenRouter credit',
+    `${est.steps.low} to ${est.steps.high}`,
+    tokens(est.inputTokens),
+    tokens(est.outputTokens),
+    estimateRangeText(est.costUsd.low, est.costUsd.high)
+  ]
+  info(`\n${bold('Pre-flight')} ${dim('— may edit files · estimate for this request; more steps cost more')}`)
+  if (est.defaultRates) info(yellow(`! No price is listed for ${engineModelLabel(e)}, so this uses default rates and may be well off.`))
+  const columns = [{ value: 'go', title: 'This run (estimate)', cells }]
+  if (session.yes || !interactive()) {
+    for (const l of tableLines(rows, columns, 0, process.stdout.columns || 80, false)) info(l)
+    return true
+  }
+  return (await selectTable('Run this change? /settings to turn off pre-flight', rows, columns, 0)) !== null
+}
+
+/** The pre-flight for an open-source model: a plain warning that has to be accepted (even with
+ *  pre-flight off), since it runs on this computer: slower, and usually weaker at code changes
+ *  than a hosted model. False = cancelled. */
 async function enginePreflight(session: Session, e: Engine): Promise<boolean> {
-  const oss = e.kind === 'open-source'
-  if (!session.preflight && !oss) return true
   const table = await getModelTable()
   const priced = enginePriced(table, e)
   const est = estimateChange({ ...ROUGH_SIZE }, session.repo, priced)
@@ -787,24 +834,22 @@ async function enginePreflight(session: Session, e: Engine): Promise<boolean> {
   const cells = [
     ENGINE_LABEL[e.kind],
     engineModelLabel(e),
-    oss ? 'Free, on this computer' : 'your OpenRouter credit',
+    'Free, on this computer',
     `~${est.turns}`,
     `~${formatTokens(est.inputTokens)}`,
     `~${formatTokens(est.outputTokens)}`,
-    `~${formatDuration(est.seconds)}${oss ? ' or more' : ''}`,
-    oss ? '$0' : `~${formatUsd(est.costUsd)}${priced.pricedAs ? '' : ' (default rates)'}`
+    `~${formatDuration(est.seconds)} or more`,
+    '$0'
   ]
   info(`\n${bold('Pre-flight')} ${dim('— may edit files · rough estimate for a typical small change')}`)
-  if (oss) {
-    info(yellow(`! ${engineModelLabel(e)} runs on this computer. Expect it to be slow — about ${formatDuration(est.seconds)} or more,`))
-    info(yellow('  depending on your GPU — and usually weaker at code changes than Claude, GPT or Gemini. Check what it changes.'))
-  }
+  info(yellow(`! ${engineModelLabel(e)} runs on this computer. Expect it to be slow — about ${formatDuration(est.seconds)} or more,`))
+  info(yellow('  depending on your GPU — and usually weaker at code changes than Claude, GPT or Gemini. Check what it changes.'))
   const columns = [{ value: 'go', title: 'This run', cells }]
   if (session.yes || !interactive()) {
     for (const l of tableLines(rows, columns, 0, process.stdout.columns || 80, false)) info(l)
     return true
   }
-  const choice = await selectTable(oss ? 'Run this change on this computer?' : 'Run this change? /settings to turn off pre-flight', rows, columns, 0)
+  const choice = await selectTable('Run this change on this computer?', rows, columns, 0)
   return choice !== null
 }
 
@@ -812,7 +857,12 @@ async function runEngineRequest(session: Session, e: Engine, request: string, to
   const problem = await engineProblem(e)
   if (problem) throw new Error(problem)
   info(`${green('→')} ${engineText(e)} ${dim(`(built-in agent${mode === 'ask' ? ', read-only' : ''})`)}`)
-  if (mode === 'edit' && !(await enginePreflight(session, e))) return false
+  const hosted = e.kind === 'caspian-pro' ? await hostedEstimate(session, e, toolPrompt, mode) : null
+  if (mode === 'edit') {
+    if (!hosted) {
+      if (!(await enginePreflight(session, e))) return false
+    } else if (session.preflight && !(await hostedPreflight(session, e, hosted))) return false
+  }
   if (session.dryRun) {
     info(`${dim(`Dry run — would run (${mode === 'ask' ? 'read-only' : session.allowShell ? 'edits + shell' : 'edits'})`)} ${bold(engineText(e))}${dim(':')}\n${request}`)
     return true
@@ -886,6 +936,11 @@ async function runEngineRequest(session: Session, e: Engine, request: string, to
     if (result.usage) parts.push(`${formatTokens(result.usage.inputTokens)} in / ${formatTokens(result.usage.outputTokens)} out`)
     parts.push(files.length ? `changed ${files.slice(0, 8).join(', ')}${files.length > 8 ? ` +${files.length - 8} more` : ''}` : 'no files changed')
     info(`${green('✓')} ${dim(parts.join(' · '))}`)
+    if (hosted) {
+      const charged = result.usage?.costUsd
+      if (charged !== undefined) session.spentUsd += charged
+      info(dim(`  ${charged !== undefined ? `OpenRouter charged ${chargedText(charged)}` : 'OpenRouter did not report a cost'} · estimate was ${hostedCostText(hosted)}`))
+    }
     return true
   } catch (err) {
     stopSpinner()
