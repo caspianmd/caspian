@@ -93,3 +93,20 @@ export function chargedText(usd: number): string {
   if (usd < 0.0001) return 'under $0.0001'
   return usd < TINY_USD ? `$${usd.toFixed(4)}` : dollars(usd)
 }
+
+/** What OpenRouter has reported charging for one run's calls so far, and how many calls were
+ *  sent without a figure coming back: stopped, failed, or still running. */
+export interface Bill {
+  usd: number
+  reported: number
+  open: number
+}
+export const newBill = (): Bill => ({ usd: 0, reported: 0, open: 0 })
+export const ACTIVITY_URL = 'https://openrouter.ai/activity'
+
+/** What to say after a run that was stopped or failed. Null when nothing was sent. */
+export function stoppedText(b: Bill): string | null {
+  if (!b.reported) return b.open ? `OpenRouter may still bill for what ran. Check ${ACTIVITY_URL}` : null
+  const rest = b.open ? ` It may also bill for what was cut off: ${ACTIVITY_URL}` : ''
+  return `OpenRouter charged ${chargedText(b.usd)} before the run stopped.${rest}`
+}

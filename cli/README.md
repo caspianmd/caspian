@@ -143,10 +143,13 @@ An open-source change always asks first, with its estimated time, since it runs 
 and is usually slower and weaker than a hosted model.
 
 An OpenRouter run's pre-flight is an estimate worked out from the prompt about to be sent and the
-model's list prices, shown as a range because an agent can take more or fewer steps. When a run
-will most likely cost under 1¢, caspian goes ahead without asking, unless `--shell` is on, the
-folder isn't a git repository, or no price is listed for the model. After the run it prints what
-OpenRouter says it charged, next to the estimate.
+model's list prices, shown as a range because an agent can take more or fewer steps. With
+pre-flight on, every change waits for your OK; one that will most likely cost under 1¢ asks on a
+single line. Only a read-only question that cheap runs without asking. (Plain requests to the
+built-in agent can edit files, so they ask. `-y`, or running without a terminal, counts as the
+OK.) After the run caspian prints what OpenRouter says it charged, next to the estimate. For a
+stopped or failed run it prints the charge reported up to then, or says that OpenRouter may still
+bill for what ran; see your [activity page](https://openrouter.ai/activity).
 
 ### Turning tools and models off
 

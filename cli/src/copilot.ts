@@ -15,7 +15,7 @@ import { readModelAccess } from './modelAccess.js'
 import { readMemory, writeMemory } from './store/memory.js'
 import { runTextCall } from './textCall.js'
 import { estimateChange, getModelTable, priceModel, type Estimate, type ModelTable } from './estimate.js'
-import { chargedText, estimateHostedRun, estimateRangeText, TINY_USD, type HostedEstimate } from './hostedEstimate.js'
+import { chargedText, estimateHostedRun, estimateRangeText, newBill, stoppedText, TINY_USD, type HostedEstimate } from './hostedEstimate.js'
 import { calibrate, calibrationFor, MIN_RUNS, recordRun } from './calibration.js'
 import { baselineOf, bothSidesText, currentRequest, recordCall, sessionSavings, setBilling, startRequest, type Baseline } from './savings.js'
 import type { SessionStore, Summarizer } from './store/session.js'
@@ -794,14 +794,27 @@ export async function hostedEstimate(session: Session, e: Engine, toolPrompt: st
 export const hostedCostText = (est: HostedEstimate & { defaultRates: boolean }): string =>
   `${estimateRangeText(est.costUsd.low, est.costUsd.high)}${est.defaultRates ? ' (no price listed for this model; default rates)' : ''}`
 
-/** The pre-flight for an OpenRouter run. A run that will most likely cost under 1¢ goes ahead
- *  without asking, unless it may run commands or there is no git to undo its edits with. */
-async function hostedPreflight(session: Session, e: Engine, est: HostedEstimate & { defaultRates: boolean }): Promise<boolean> {
-  const tiny = est.costUsd.typical < TINY_USD && !est.defaultRates && !session.allowShell && session.repo.isGit
-  if (tiny) {
-    info(dim(`Estimated cost: ${hostedCostText(est)}, most likely under 1¢, so not asking first.`))
+/** One-line OK. Only Enter or yes goes ahead; -y and runs without a terminal count as the OK. */
+async function confirmLine(session: Session, line: string, question: string): Promise<boolean> {
+  if (session.yes || !interactive()) {
+    info(dim(line))
     return true
   }
+  const answer = await ask(`${line} ${question} ${dim('[Y/n]')} `)
+  return answer !== null && /^\s*(y(es)?)?\s*$/i.test(answer)
+}
+
+/** The pre-flight for an OpenRouter run. Anything that can edit files waits for your OK, on one
+ *  line when it will most likely cost under 1¢. A read-only question that cheap just runs. */
+export async function hostedPreflight(session: Session, e: Engine, est: HostedEstimate & { defaultRates: boolean }, mode: 'ask' | 'edit'): Promise<boolean> {
+  const tiny = est.costUsd.typical < TINY_USD && !est.defaultRates
+  const line = `Estimated cost: ${hostedCostText(est)}${tiny && est.costUsd.high >= TINY_USD ? ', most likely under 1¢' : ''}.`
+  if (mode === 'ask') {
+    if (!tiny) return confirmLine(session, line, 'Run this question?')
+    info(dim(line))
+    return true
+  }
+  if (tiny) return confirmLine(session, line, session.allowShell ? 'Run? It may edit files and run commands.' : 'Run? It may edit files.')
   const tokens = (r: { low: number; high: number }): string => `~${formatTokens(r.low)} to ~${formatTokens(r.high)}`
   const rows = ['Tool', 'Model', 'Billing', 'Steps', 'Tokens in', 'Tokens out', 'Cost']
   const cells = [
@@ -858,11 +871,9 @@ async function runEngineRequest(session: Session, e: Engine, request: string, to
   if (problem) throw new Error(problem)
   info(`${green('→')} ${engineText(e)} ${dim(`(built-in agent${mode === 'ask' ? ', read-only' : ''})`)}`)
   const hosted = e.kind === 'caspian-pro' ? await hostedEstimate(session, e, toolPrompt, mode) : null
-  if (mode === 'edit') {
-    if (!hosted) {
-      if (!(await enginePreflight(session, e))) return false
-    } else if (session.preflight && !(await hostedPreflight(session, e, hosted))) return false
-  }
+  if (hosted) {
+    if (session.preflight && !(await hostedPreflight(session, e, hosted, mode))) return false
+  } else if (mode === 'edit' && !(await enginePreflight(session, e))) return false
   if (session.dryRun) {
     info(`${dim(`Dry run — would run (${mode === 'ask' ? 'read-only' : session.allowShell ? 'edits + shell' : 'edits'})`)} ${bold(engineText(e))}${dim(':')}\n${request}`)
     return true
@@ -898,8 +909,10 @@ async function runEngineRequest(session: Session, e: Engine, request: string, to
     atLineStart = text.endsWith('\n')
   }
 
+  const bill = newBill()
   try {
     const result = await runBuiltinAgent({
+      bill,
       engine: e,
       prompt: toolPrompt,
       cwd: session.cwd,
@@ -945,6 +958,11 @@ async function runEngineRequest(session: Session, e: Engine, request: string, to
   } catch (err) {
     stopSpinner()
     if (!atLineStart) process.stdout.write('\n')
+    const note = hosted && stoppedText(bill)
+    if (note) {
+      session.spentUsd += bill.usd
+      info(yellow(note))
+    }
     throw ac.signal.aborted ? new Error('Stopped.') : err
   } finally {
     process.off('SIGINT', onSigint)

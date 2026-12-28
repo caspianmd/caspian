@@ -1,7 +1,7 @@
 import { localTriage, cliModelTable, runCheapestLocalModel } from './localAutopilot'
 import { priceModel } from '../../../cli/src/estimate.js'
 import { costOf } from '../../../cli/src/hostedEstimate.js'
-import { noteRunCost } from './runCost'
+import { noteRunCall, noteRunCost, noteRunRejected } from './runCost'
 import { modelForTier } from '../../../cli/src/routing.js'
 import { readConfig as readCliConfig } from '../../../cli/src/config.js'
 import { imageModelsOn, videoModelsOn, type MediaRequest } from '../../../cli/src/mediaGen.js'
@@ -1499,6 +1499,7 @@ async function runOpenAI(
           { type: 'text', text: fullPrompt }
         ]
       : fullPrompt
+    noteRunCall()
     const stream = await client.chat.completions.create({
       model,
       messages: [
@@ -1534,6 +1535,7 @@ async function runOpenAI(
     }
     return text
   } catch (err) {
+    if (typeof (err as { status?: unknown })?.status === 'number') noteRunRejected()
     if (err instanceof Error && (err.message === TRUNCATED_MESSAGE || err.message.startsWith(`${label} `))) throw err
     throw openRouterError(err, label)
   }
@@ -1593,6 +1595,7 @@ async function runAgentTurn(
   const bump = makeCharThrottle(onChars)
   try {
     const client = new OpenAI({ apiKey: cfg.apiKey, baseURL: OPENROUTER_API })
+    noteRunCall()
     const stream = await client.chat.completions.create({
       model: cfg.model,
       messages: withCacheBreakpoints(cfg.model, messages) as OpenAI.ChatCompletionMessageParam[],
@@ -1633,6 +1636,7 @@ async function runAgentTurn(
     logLlmResponse(callId, Date.now() - startedAt, usage, `${text}\n${toolCalls.map((c) => `-> ${c.name} ${c.arguments.slice(0, 2000)}`).join('\n')}`, undefined)
     return reply
   } catch (err) {
+    if (typeof (err as { status?: unknown })?.status === 'number') noteRunRejected()
     logLlmResponse(callId, Date.now() - startedAt, usage, undefined, err)
     throw openRouterError(err, label)
   } finally {

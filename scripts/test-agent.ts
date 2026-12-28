@@ -12,7 +12,8 @@ import {
   type ProjectFiles,
   type RunTurn
 } from '../src/main/canvas/projectAgent'
-import { meterRunCost, noteRunCost } from '../src/main/canvas/runCost'
+import { newBill } from '../cli/src/hostedEstimate'
+import { meterRunCost, noteRunCall, noteRunCost, noteRunRejected } from '../src/main/canvas/runCost'
 
 let passed = 0
 async function test(name: string, fn: () => Promise<void> | void): Promise<void> {
@@ -246,18 +247,24 @@ async function main(): Promise<void> {
     assert.ok(small.inputTokens <= small.turns * (10_000 + 20_000), String(small.inputTokens))
   })
 
-  await test('a run’s OpenRouter cost is summed, and overlapping runs stay apart', async () => {
-    const spend = (costs: unknown[]) => meterRunCost(async () => {
-      for (const c of costs) {
-        await new Promise((r) => setTimeout(r, 1))
-        noteRunCost(c)
-      }
-    })
-    const [a, b, none, partial] = await Promise.all([spend([0.01, 0.02]), spend([0.5]), spend([]), spend([0.1, undefined])])
-    assert.equal(a.costUsd?.toFixed(2), '0.03')
-    assert.equal(b.costUsd, 0.5)
-    assert.equal(none.costUsd, undefined)
-    assert.equal(partial.costUsd, undefined)
+  await test('a run’s OpenRouter cost is summed, survives a failure, and overlapping runs stay apart', async () => {
+    const spend = async (costs: unknown[], fail = false) => {
+      const bill = newBill()
+      await meterRunCost(bill, async () => {
+        for (const c of costs) {
+          noteRunCall()
+          await new Promise((r) => setTimeout(r, 1))
+          if (c === 'refused') noteRunRejected()
+          else noteRunCost(c)
+        }
+        if (fail) throw new Error('stopped')
+      }).catch(() => undefined)
+      return bill
+    }
+    const [a, b, partial] = await Promise.all([spend([0.01, 0.02, 'refused']), spend([0.5], true), spend([0.1, undefined], true)])
+    assert.deepEqual([a.usd.toFixed(2), a.reported, a.open], ['0.03', 2, 0])
+    assert.deepEqual([b.usd, b.reported, b.open], [0.5, 1, 0])
+    assert.deepEqual([partial.usd, partial.reported, partial.open], [0.1, 1, 1])
   })
 
   console.log(`\n${passed} passed`)

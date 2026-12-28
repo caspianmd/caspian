@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from 'child_process'
+import type { Bill } from './hostedEstimate.js'
 import { existsSync, promises as fs } from 'fs'
 import path from 'path'
 import { modelEnabled, readModelAccess, TURNED_OFF_HINT } from './modelAccess.js'
@@ -91,15 +92,19 @@ interface Turn {
 const MAX_OUTPUT_TOKENS = 8000
 
 /** OpenRouter: OpenAI's chat-completions wire format, streamed, on your own key. */
-async function proTurn(model: string, messages: ChatMessage[], tools: ToolDef[], onDelta: (d: string) => void, signal?: AbortSignal): Promise<Turn> {
+async function proTurn(model: string, messages: ChatMessage[], tools: ToolDef[], onDelta: (d: string) => void, signal?: AbortSignal, bill?: Bill): Promise<Turn> {
   const key = openrouterKey()
   if (!key) throw new Error(NO_KEY_MESSAGE)
+  // Open until OpenRouter reports what this call cost.
+  if (bill) bill.open++
   const res = await fetch(`${OPENROUTER_API}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify({ model, messages, tools, tool_choice: 'auto', stream: true, stream_options: { include_usage: true }, max_tokens: MAX_OUTPUT_TOKENS }),
     signal
   })
+  // Turned down with an error status: nothing is billed for it.
+  if (bill && !res.ok) bill.open--
   if (res.status === 401) throw new Error('OpenRouter rejected your key. Check it with caspian settings.')
   if (!res.ok || !res.body) {
     const body = (await res.json().catch(() => null)) as { error?: string | { message?: string } } | null
@@ -139,6 +144,11 @@ async function proTurn(model: string, messages: ChatMessage[], tools: ToolDef[],
       if (chunk.usage) {
         const { prompt_tokens, completion_tokens, cost } = chunk.usage
         usage = { inputTokens: prompt_tokens ?? 0, outputTokens: completion_tokens ?? 0, ...(typeof cost === 'number' ? { costUsd: cost } : {}) }
+        if (bill && typeof cost === 'number') {
+          bill.open--
+          bill.reported++
+          bill.usd += cost
+        }
       }
       const choice = chunk.choices?.[0]
       if (!choice) continue
@@ -397,6 +407,8 @@ export interface BuiltinRunRequest {
   mode: 'ask' | 'edit'
   allowShell: boolean
   signal?: AbortSignal
+  /** Filled in as OpenRouter reports costs, so a stopped or failed run can still say them. */
+  bill?: Bill
   onText: (text: string) => void
   onTool: (name: string, detail: string) => void
 }
@@ -449,7 +461,7 @@ export async function runBuiltinAgent(req: BuiltinRunRequest): Promise<BuiltinRu
   let finalText = ''
   for (let i = 1; i <= MAX_TURNS; i++) {
     if (req.signal?.aborted) throw new Error('Stopped.')
-    const reply = await turn(req.engine.model, messages, tools, req.onText, req.signal)
+    const reply = await turn(req.engine.model, messages, tools, req.onText, req.signal, req.bill)
     if (reply.usage) usage = addUsage(usage, reply.usage)
     else if (usage) delete usage.costUsd
     if (reply.text.trim()) finalText = reply.text.trim()

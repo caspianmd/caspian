@@ -3,10 +3,11 @@ import { test } from 'node:test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { PassThrough } from 'node:stream'
 import { addUsage, runBuiltinAgent } from '../src/builtinAgent.js'
 import { modelTableCachePath } from '../src/config.js'
-import { hostedCostText, hostedEstimate, type Session } from '../src/copilot.js'
-import { chargedText, estimateCostText, estimateHostedRun, estimateRangeText, TINY_USD } from '../src/hostedEstimate.js'
+import { hostedCostText, hostedEstimate, hostedPreflight, type Session } from '../src/copilot.js'
+import { chargedText, estimateCostText, estimateHostedRun, estimateRangeText, newBill, stoppedText, TINY_USD } from '../src/hostedEstimate.js'
 
 const prices = { inputPerM: 0.75, outputPerM: 3.75 }
 const run = (promptChars: number, repoTokens: number) =>
@@ -94,4 +95,94 @@ test('a run’s cost is what OpenRouter reports, summed over its steps', async (
   assert.equal(addUsage(addUsage(undefined, step), step).costUsd, 1)
   // One step without a figure means there is no true total to show.
   assert.equal(addUsage(addUsage(undefined, { inputTokens: 1, outputTokens: 1 }), step).costUsd, undefined)
+})
+
+/** Runs `fn` as if at a terminal, typing `reply` at the first prompt. Returns what was shown. */
+async function atTerminal<T>(reply: string, fn: () => Promise<T>): Promise<{ result: T; shown: string }> {
+  const input = new PassThrough() as PassThrough & { isTTY?: boolean; setRawMode?: () => void }
+  input.isTTY = true
+  input.setRawMode = () => undefined
+  const realIn = Object.getOwnPropertyDescriptor(process, 'stdin')!
+  const realTty = process.stdout.isTTY
+  const realWrite = process.stdout.write.bind(process.stdout)
+  let shown = ''
+  let typed = false
+  Object.defineProperty(process, 'stdin', { configurable: true, get: () => input })
+  process.stdout.isTTY = true
+  process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => {
+    // The test runner reports over stdout in bytes; only the prompt's text is captured.
+    if (typeof chunk !== 'string') return (realWrite as (...a: unknown[]) => boolean)(chunk, ...rest)
+    shown += chunk
+    if (!typed && shown.includes('[Y/n]')) {
+      typed = true
+      setImmediate(() => input.write(`${reply}\r`))
+    }
+    return true
+  }) as typeof process.stdout.write
+  try {
+    return { result: await fn(), shown }
+  } finally {
+    process.stdout.write = realWrite
+    process.stdout.isTTY = realTty
+    Object.defineProperty(process, 'stdin', realIn)
+  }
+}
+
+test('under 1¢, a run that can edit still asks; only a read-only question just runs', async () => {
+  const tiny = {
+    steps: { low: 1, high: 8 },
+    inputTokens: { low: 1, typical: 1, high: 1 },
+    outputTokens: { low: 1, typical: 1, high: 1 },
+    costUsd: { low: 0.001, typical: 0.002, high: 0.003 },
+    defaultRates: false
+  }
+  const engine = { kind: 'caspian-pro', model: 'google/gemini-3.8-flash' } as const
+  const session = { allowShell: false, yes: false, repo: { isGit: true } } as unknown as Session
+  const yes = await atTerminal('', () => hostedPreflight(session, engine, tiny, 'edit'))
+  assert.equal(yes.result, true)
+  assert.match(yes.shown, /Estimated cost: under 1¢\. Run\? It may edit files\./)
+  const no = await atTerminal('n', () => hostedPreflight(session, engine, tiny, 'edit'))
+  assert.equal(no.result, false)
+  const question = await atTerminal('n', () => hostedPreflight(session, engine, tiny, 'ask'))
+  assert.equal(question.result, true)
+  assert.doesNotMatch(question.shown, /\[Y\/n\]/)
+  const dear = { ...tiny, costUsd: { low: 0.02, typical: 0.05, high: 0.2 } }
+  assert.equal((await atTerminal('n', () => hostedPreflight(session, engine, dear, 'ask'))).result, false)
+})
+
+/** Runs the agent against stubbed OpenRouter responses, one per step. */
+async function billFor(steps: (() => Promise<Response>)[]) {
+  const realFetch = globalThis.fetch
+  const key = process.env.OPENROUTER_API_KEY
+  process.env.OPENROUTER_API_KEY = 'sk-or-test'
+  let i = 0
+  globalThis.fetch = (async () => steps[i++]!()) as typeof fetch
+  const bill = newBill()
+  try {
+    await assert.rejects(runBuiltinAgent({
+      bill, engine: { kind: 'caspian-pro', model: 'google/gemini-3.8-flash' },
+      prompt: 'hello', cwd: os.tmpdir(), mode: 'ask', allowShell: false, onText: () => undefined, onTool: () => undefined
+    }))
+  } finally {
+    globalThis.fetch = realFetch
+    if (key === undefined) delete process.env.OPENROUTER_API_KEY
+    else process.env.OPENROUTER_API_KEY = key
+  }
+  return bill
+}
+
+test('a stopped or failed run says what was charged, or that it may still be', async () => {
+  const toolStep = async () => new Response([
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: 'a', function: { name: 'no_such_tool', arguments: '{}' } }] } }] },
+    { choices: [], usage: { prompt_tokens: 10, completion_tokens: 1, cost: 0.002 } }
+  ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''))
+  const lost = async (): Promise<Response> => {
+    throw new Error('aborted')
+  }
+  const refused = async () => new Response('{"error":{"message":"no credit"}}', { status: 402 })
+
+  assert.equal(stoppedText(await billFor([lost])), 'OpenRouter may still bill for what ran. Check https://openrouter.ai/activity')
+  assert.equal(stoppedText(await billFor([toolStep, lost])), 'OpenRouter charged $0.0020 before the run stopped. It may also bill for what was cut off: https://openrouter.ai/activity')
+  assert.equal(stoppedText(await billFor([toolStep, refused])), 'OpenRouter charged $0.0020 before the run stopped.')
+  assert.equal(stoppedText(await billFor([refused])), null)
 })

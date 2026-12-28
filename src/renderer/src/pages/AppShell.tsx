@@ -560,6 +560,9 @@ export function AppShell({ vault, onCloseVault, onSwitchVault, onPickVault }: Ap
         if (err instanceof Error && err.message.includes(CANCELLED_MESSAGE)) {
           if (opts?.repo) void api.canvasDiscardRepo(opts.repo.tempId)
           setPendingDesign(null)
+          // Anything after it is what OpenRouter charged, or may still charge, for the stopped build.
+          const note = ipcErrorMessage(err, '').split(CANCELLED_MESSAGE)[1]?.trim()
+          if (note) window.alert(note)
           return
         }
         setPendingDesign((d) => (d ? { ...d, error: ipcErrorMessage(err, 'Could not build the project.') } : d))
