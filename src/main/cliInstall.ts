@@ -130,9 +130,24 @@ async function onShellPath(dir: string): Promise<boolean> {
   return shellPath.split(':').some((p) => p.replace(/\/+$/, '') === dir)
 }
 
-/** For the Updates panel: whether the command is set up, and how to finish if not. */
+/** Runs the bundled CLI the way the installed command does. A missing file or package in the
+ *  build shows up here rather than in the person's terminal. */
+async function probeCli(): Promise<{ version: string } | { error: string }> {
+  const { code, out } = await run(process.execPath, [cliScript(), '--version'], { ELECTRON_RUN_AS_NODE: '1' })
+  const lines = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  if (code === 0 && lines.length) return { version: lines[lines.length - 1].slice(0, 60) }
+  const reason = lines.find((l) => /error/i.test(l)) ?? lines[0] ?? (code === null ? 'it did not finish' : `it exited with code ${code}`)
+  return { error: reason.slice(0, 300) }
+}
+
+/** For the Updates panel: whether the command is set up and runs, and how to finish if not. */
 export async function getCliStatus(): Promise<CliStatus> {
   if (!bundled()) return { bundled: false, installed: false, onPath: false }
+  const [setup, ran] = await Promise.all([cliSetup(), probeCli()])
+  return { ...setup, ...ran }
+}
+
+async function cliSetup(): Promise<CliStatus> {
   if (process.platform === 'win32') {
     const onPath = pathHasDir(await winUserPath(), winBinDir())
     return {

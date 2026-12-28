@@ -198,6 +198,11 @@ const api: CaspianApi = {
     ipcRenderer.on(IPC.onTokenUsageChanged, listener)
     return () => ipcRenderer.removeListener(IPC.onTokenUsageChanged, listener)
   },
+  onAiToolsChanged: (cb) => {
+    const listener = (): void => cb()
+    ipcRenderer.on(IPC.onAiToolsChanged, listener)
+    return () => ipcRenderer.removeListener(IPC.onAiToolsChanged, listener)
+  },
   takeProjectNotices: () => ipcRenderer.invoke(IPC.takeProjectNotices),
   onProjectNotice: (cb) => {
     const listener = (): void => cb()

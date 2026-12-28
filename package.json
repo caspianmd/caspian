@@ -6,6 +6,7 @@
   "main": "out/main/index.js",
   "author": "Caspian",
   "scripts": {
+    "check:packaged-cli": "node scripts/check-packaged-cli.mjs",
     "dev": "npm run build:canvases && npm run build:cli && electron-vite dev",
     "build": "npm run build:canvases && npm run build:cli && electron-vite build",
     "build:canvases": "node scripts/build-canvases.mjs && node scripts/stage-canvases.mjs",
@@ -100,6 +101,10 @@
           "model-table.json",
           "dist/src/**/*"
         ]
+      },
+      {
+        "from": "cli/dist/runtime/node_modules",
+        "to": "cli/node_modules"
       },
       {
         "from": "build/cli-bin",

@@ -132,6 +132,9 @@ jobs:
           [ -z "$APPLE_API_KEY_ID" ] && unset APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_API_KEY
           npm run ${{ matrix.script }} -- "${args[@]}"
 
+      - name: Run the packaged app's bundled CLI
+        run: npm run check:packaged-cli
+
       # With signing configured, never ship an installer that isn't validly signed.
       - name: Verify Windows signature
         if: runner.os == 'Windows' && env.AZURE_CLIENT_SECRET != ''

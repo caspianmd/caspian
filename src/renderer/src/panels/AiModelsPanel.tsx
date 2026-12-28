@@ -49,8 +49,10 @@ export function AiModelsPanel({ onClose }: { onClose?: () => void }): JSX.Elemen
     load()
     // A tool installed while Caspian is open shows up when the window regains focus.
     window.addEventListener('focus', load)
+    const off = api.onAiToolsChanged(load)
     return () => {
       cancelled = true
+      off()
       window.removeEventListener('focus', load)
     }
   }, [])

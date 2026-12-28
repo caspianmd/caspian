@@ -159,6 +159,7 @@ export const IPC = {
   onTokenUsageChanged: 'push:tokenUsageChanged',
   onCopilotChatChanged: 'push:copilotChatChanged',
   takeProjectNotices: 'projects:takeNotices',
+  onAiToolsChanged: 'push:aiToolsChanged',
   onProjectNotice: 'push:projectNotice',
   onCanvasContextBusy: 'push:canvasContextBusy',
   onCanvasAuthChanged: 'push:canvasAuthChanged',
@@ -1036,6 +1037,9 @@ export interface CopilotTaskAction {
 
 /** The bundled `caspian` command-line tool, as the Updates panel shows it. */
 export interface CliStatus {
+  /** What the bundled CLI printed for --version. Absent if it didn't run: see `error`. */
+  version?: string
+  error?: string
   /** This build ships the CLI (packaged builds only — not `npm run dev`). */
   bundled: boolean
   /** The launcher exists (Windows: always, it's part of the install). */
@@ -1351,7 +1355,7 @@ export interface CaspianApi {
    *  hash. Resolves with the new hash and any problems the checker now sees. */
   canvasContextSave(canvasId: string, text: string, baseHash: string): Promise<{ hash: string; problems: ContextProblem[] }>
   /** Cheap health check for the right sidebar's red "!" — no file is created. */
-  canvasContextStatus(canvasId: string): Promise<{ busy: boolean; problems: ContextProblem[] }>
+  canvasContextStatus(canvasId: string): Promise<{ busy: boolean; empty: boolean; problems: ContextProblem[] }>
   /** Version history for an AI-generated canvas (empty info for any other canvas). */
   canvasVersionsGet(canvasId: string): Promise<CanvasVersionsInfo>
   /** Make version `n` the live one (copies it into dist/); abandons any pending candidate.
@@ -1449,6 +1453,8 @@ export interface CaspianApi {
   onCopilotChatChanged(cb: (e: { canvasId: string }) => void): () => void
   /** One-line notices about a project's files (two differing copies of its saved data). Each is
    *  handed out once; `onProjectNotice` says there are new ones to take. */
+  /** A background check found something new about the installed AI tools. */
+  onAiToolsChanged(cb: () => void): () => void
   takeProjectNotices(): Promise<string[]>
   onProjectNotice(cb: () => void): () => void
   /** A project's context file became busy (a model call started) or free again. */

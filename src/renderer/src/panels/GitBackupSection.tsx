@@ -211,7 +211,7 @@ export function GitBackupSection(): JSX.Element {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
 
       <div style={{ fontSize: 12, color: 'var(--text-faint)', lineHeight: 1.6 }}>
-        Back this folder up to your own git repository instead. Everything is committed and
+        Back this folder up to your own git repository. Everything is committed and
         pushed to the branch below; the token is stored on this machine only.
       </div>
 

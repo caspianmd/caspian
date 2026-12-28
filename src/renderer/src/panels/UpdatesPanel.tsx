@@ -96,10 +96,18 @@ function CliSection(): JSX.Element | null {
         Run <code>caspian</code> in a terminal for the same copilot over Claude, Codex and your other AI tools. It updates
         with the app.
       </div>
-      <div style={{ fontSize: 12, color: cli.installed && cli.onPath ? 'var(--text-muted)' : 'var(--text)' }}>
-        {cli.installed && cli.onPath ? '✓ Ready. ' : ''}
-        {cli.hint}
-      </div>
+      {cli.version ? (
+        <div style={{ fontSize: 12, color: cli.installed && cli.onPath ? 'var(--text-muted)' : 'var(--text)' }}>
+          {cli.installed && cli.onPath ? `✓ Ready (${cli.version}). ` : ''}
+          {cli.hint}
+        </div>
+      ) : (
+        <div role="alert" style={{ fontSize: 12, color: 'var(--danger)', lineHeight: 1.5 }}>
+          The bundled <code>caspian</code> didn’t run: {cli.error}
+          <br />
+          To fix it, reinstall Caspian with the latest installer. Your projects and settings are kept.
+        </div>
+      )}
       {cli.location && <div style={{ fontSize: 11.5, color: 'var(--text-faint)', wordBreak: 'break-all' }}>{cli.location}</div>}
     </div>
   )

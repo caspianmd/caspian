@@ -179,6 +179,7 @@ export function AppShell({ vault, onCloseVault, onSwitchVault, onPickVault }: Ap
   // read-only, and the checker's problems drive the red "!" on the Context tab.
   const [contextBusy, setContextBusy] = useState<Record<string, boolean>>({})
   const [contextProblems, setContextProblems] = useState<Record<string, ContextProblem[]>>({})
+  const [contextEmpty, setContextEmpty] = useState<Record<string, boolean>>({})
   const [changeToken, setChangeToken] = useState(0)
   // Copilot's "mark something on the canvas" pencil. Lives here (not in CopilotPanel)
   // because the click actually happens inside CanvasDock's iframe, a sibling — pickMode
@@ -471,6 +472,8 @@ export function AppShell({ vault, onCloseVault, onSwitchVault, onPickVault }: Ap
 
   function reportContextProblems(canvasId: string, problems: ContextProblem[]): void {
     setContextProblems((cur) => ({ ...cur, [canvasId]: problems }))
+    // Also learns whether the file is now empty, which the panel doesn't report.
+    refreshContextStatus(canvasId)
   }
 
   const refreshContextStatus = useCallback((canvasId: string) => {
@@ -478,6 +481,7 @@ export function AppShell({ vault, onCloseVault, onSwitchVault, onPickVault }: Ap
       .canvasContextStatus(canvasId)
       .then((s) => {
         setContextProblems((cur) => ({ ...cur, [canvasId]: s.problems }))
+        setContextEmpty((cur) => ({ ...cur, [canvasId]: s.empty }))
         setContextBusy((cur) => ({ ...cur, [canvasId]: s.busy }))
       })
       .catch(() => undefined)
@@ -1060,7 +1064,8 @@ export function AppShell({ vault, onCloseVault, onSwitchVault, onPickVault }: Ap
         onSelectPanel={selectRightPanel}
         workspaceMode={workspaceMode}
         onWorkspaceModeChange={changeWorkspaceMode}
-        contextProblems={!!activeCanvasId && (contextProblems[activeCanvasId]?.length ?? 0) > 0}
+        contextProblem={activeCanvasId && !contextEmpty[activeCanvasId] ? contextProblems[activeCanvasId]?.[0] : undefined}
+        contextEmpty={!!activeCanvasId && !!contextEmpty[activeCanvasId]}
         hasProject={!!activeCanvas && !activeCanvas.missingType}
         showDatabase={!!activeCanvas?.userRegistration}
         needsAttention={

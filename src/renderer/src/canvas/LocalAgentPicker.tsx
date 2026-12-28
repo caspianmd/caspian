@@ -59,7 +59,9 @@ export function LocalAgentPicker({
     window.addEventListener(PICK_CHANGED_EVENT, rescan)
     // A model finishing setup, or deleted, changes what's offered.
     const offOss = api.onOssStates(rescan)
+    const offTools = api.onAiToolsChanged(rescan)
     return () => {
+      offTools()
       offOss()
       window.removeEventListener('focus', rescan)
       window.removeEventListener(PICK_CHANGED_EVENT, rescan)

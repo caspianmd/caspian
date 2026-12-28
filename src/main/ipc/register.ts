@@ -72,7 +72,7 @@ import {
   toPublicUser
 } from '../canvas/userDatabase'
 import { deleteSpaceAsOwner, readSpaces } from '../canvas/spaces'
-import { isLocalAgentInstalled, modelCatalog, usableLocalAgents } from '../canvas/localAgents'
+import { isLocalAgentInstalled, modelCatalog, onLocalAgentsChanged, usableLocalAgents } from '../canvas/localAgents'
 import { readModelAccess, writeModelAccess, type ModelAccess } from '../../../cli/src/modelAccess.js'
 import { cancelOpenSource, checkOpenSource, deleteOpenSource, openSourceStates, setupOpenSource } from '../canvas/openSource'
 import { localToolUsage } from '../canvas/planLimits'
@@ -657,6 +657,12 @@ export function registerIpcHandlers(
     await stopBackendByUser(state, canvasId)
   })
 
+  onLocalAgentsChanged(() => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(IPC.onAiToolsChanged)
+    }
+  })
+
   ipcMain.handle(IPC.takeProjectNotices, () => takeSidecarNotices())
   onSidecarNotice(() => {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -1202,8 +1208,9 @@ export function registerIpcHandlers(
   ipcMain.handle(IPC.canvasContextStatus, async (_e, canvasId: string) => {
     const dir = state.canvasManager.sourceDirFor(canvasId)
     const busy = isContextBusy(canvasId)
-    if (!dir || !state.canvasManager.isUserOwned(canvasId)) return { busy, problems: [] }
-    return { busy, problems: (await contextStatus(dir)).problems }
+    if (!dir || !state.canvasManager.isUserOwned(canvasId)) return { busy, empty: false, problems: [] }
+    const { empty, problems } = await contextStatus(dir)
+    return { busy, empty, problems }
   })
 
   const requireCanvasDir = (canvasId: string): string => {

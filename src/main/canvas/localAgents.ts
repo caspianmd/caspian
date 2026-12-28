@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'child_process'
+import { spawn, type ChildProcess } from 'child_process'
 import { withoutOpenRouterKey } from '../../../cli/src/openrouter.js'
 import { existsSync, promises as fs, readdirSync } from 'fs'
 import os from 'os'
@@ -26,7 +26,7 @@ import { claudeLimits, codexSessionFile, codexSessionLimits, recordLimits, recor
 const IS_WIN = process.platform === 'win32'
 /** A whole-canvas build can legitimately take many minutes on a CLI; this only catches a hang. */
 const CALL_TIMEOUT_MS = 20 * 60 * 1000
-const VERSION_TIMEOUT_MS = 8000
+const QUERY_TIMEOUT_MS = 5000
 
 /** The names each tool installs its command as, most specific first. */
 const COMMANDS: Record<LocalAgentId, string[]> = {
@@ -115,11 +115,12 @@ function start(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv
 /** Stops a call and everything it started (a .cmd shim's Node child, a CLI's own workers). */
 function killTree(child: ChildProcess): void {
   if (child.exitCode !== null || child.pid === undefined) return
-  if (IS_WIN) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
+  // Not waited for: a synchronous call here would freeze every window until it finished.
+  if (IS_WIN) spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }).on('error', () => undefined)
   else child.kill('SIGTERM')
 }
 
-/** Runs a quick informational command (`--version`, a model listing) and returns its stdout,
+/** Runs a quick informational command (a model listing) and returns its stdout,
  *  or undefined when it fails to start or doesn't finish in time. */
 function quickOutput(file: string, args: string[]): Promise<string | undefined> {
   return new Promise<string | undefined>((resolve) => {
@@ -134,7 +135,7 @@ function quickOutput(file: string, args: string[]): Promise<string | undefined> 
     const timer = setTimeout(() => {
       killTree(child)
       resolve(undefined)
-    }, VERSION_TIMEOUT_MS)
+    }, QUERY_TIMEOUT_MS)
     child.stdout?.on('data', (d) => (out += d))
     child.on('error', () => {
       clearTimeout(timer)
@@ -147,10 +148,18 @@ function quickOutput(file: string, args: string[]): Promise<string | undefined> 
   })
 }
 
-/** Cursor's model list comes from the account (a network call), and detection re-runs every
- *  time the window regains focus — so it's kept for a while per executable. */
+/** Cursor's model list comes from the account (a network call), so it is never waited for: the
+ *  last answer (or the built-in list) is shown at once and a newer one fetched behind it. Kept
+ *  for the session, per executable. */
 const CURSOR_MODELS_TTL_MS = 10 * 60 * 1000
 let cursorModelsCache: { file: string; at: number; models: LocalAgentModel[] } | null = null
+let listingCursorModels = false
+let toolsChanged: (() => void) | null = null
+
+/** Told when a background check finds something the lists on screen don't show yet. */
+export function onLocalAgentsChanged(listener: () => void): void {
+  toolsChanged = listener
+}
 
 /** `cursor-agent --list-models` prints one `<id> - <Display Name>` line per model, sometimes
  *  with a marker like "(current)" or "(default)" after the name. */
@@ -165,29 +174,37 @@ function parseCursorModels(out: string): LocalAgentModel[] {
   return models
 }
 
-async function modelsFor(id: LocalAgentId, file: string): Promise<LocalAgentModel[]> {
-  if (id !== 'cursor') return [...LOCAL_AGENT_MODELS[id]]
-  if (cursorModelsCache?.file === file && Date.now() - cursorModelsCache.at < CURSOR_MODELS_TTL_MS) return cursorModelsCache.models
-  const listed = parseCursorModels((await quickOutput(file, ['--list-models'])) ?? '')
-  const models = listed.length ? listed : [...LOCAL_AGENT_MODELS.cursor]
-  // A failed listing (offline, logged out) isn't cached, so the next focus tries again.
-  if (listed.length) cursorModelsCache = { file, at: Date.now(), models }
-  return models
+function refreshCursorModels(file: string): void {
+  if (listingCursorModels || (cursorModelsCache?.file === file && Date.now() - cursorModelsCache.at < CURSOR_MODELS_TTL_MS)) return
+  listingCursorModels = true
+  void quickOutput(file, ['--list-models'])
+    .then((out) => {
+      const listed = parseCursorModels(out ?? '')
+      // A failed listing (offline, logged out) isn't cached, so the next look tries again.
+      if (!listed.length) return
+      const before = JSON.stringify(cursorModelsCache?.models ?? LOCAL_AGENT_MODELS.cursor)
+      cursorModelsCache = { file, at: Date.now(), models: listed }
+      if (JSON.stringify(listed) !== before) toolsChanged?.()
+    })
+    .finally(() => {
+      listingCursorModels = false
+    })
 }
 
-/** Which tools are installed here, with their version when `--version` answers and the models
- *  each one's dropdown offers. */
+function modelsFor(id: LocalAgentId, file: string): LocalAgentModel[] {
+  if (id !== 'cursor') return [...LOCAL_AGENT_MODELS[id]]
+  refreshCursorModels(file)
+  return cursorModelsCache?.file === file ? cursorModelsCache.models : [...LOCAL_AGENT_MODELS.cursor]
+}
+
+/** Which tools are installed here and the models each one's dropdown offers. Looks only for the
+ *  executables, so it takes milliseconds. */
 export async function detectLocalAgents(): Promise<LocalAgentStatus[]> {
-  return Promise.all(
-    LOCAL_AGENTS.map(async (a): Promise<LocalAgentStatus> => {
-      const file = findExecutable(a.id)
-      const base = { id: a.id, label: a.label, installHint: a.installHint }
-      if (!file) return { ...base, installed: false }
-      const [out, models] = await Promise.all([quickOutput(file, ['--version']), modelsFor(a.id, file)])
-      const version = out?.trim().split(/\r?\n/)[0]?.slice(0, 80) || undefined
-      return { ...base, installed: true, version, models }
-    })
-  )
+  return LOCAL_AGENTS.map((a): LocalAgentStatus => {
+    const file = findExecutable(a.id)
+    const base = { id: a.id, label: a.label, installHint: a.installHint }
+    return file ? { ...base, installed: true, models: modelsFor(a.id, file) } : { ...base, installed: false }
+  })
 }
 
 /** Whether `id` is installed here — cheap (a few existsSync calls), no process started. */

@@ -516,7 +516,17 @@ export async function contextSummaryInputs(dir: string): Promise<{
 }
 
 /** Status for the right sidebar: does a file exist, and is it healthy. */
-export async function contextStatus(dir: string): Promise<{ exists: boolean; problems: ContextProblem[] }> {
+/** True while the file says nothing about the project: blank, or only the empty template. */
+export function isContextEmpty(text: string): boolean {
+  if (!text.trim()) return true
+  const p = parseContext(text)
+  if (p.problems.length) return false
+  return (['Brief', 'Decisions', 'Current state', 'Notes'] as const).every((n) => !unfence(contentOf(p, n)))
+}
+
+export async function contextStatus(dir: string): Promise<{ exists: boolean; empty: boolean; problems: ContextProblem[] }> {
   const text = await readContextText(dir)
-  return text === null ? { exists: false, problems: [] } : { exists: true, problems: validateContext(text) }
+  if (text === null) return { exists: false, empty: true, problems: [] }
+  const empty = isContextEmpty(text)
+  return { exists: true, empty, problems: empty ? [] : validateContext(text) }
 }
