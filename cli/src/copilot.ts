@@ -792,7 +792,7 @@ async function enginePreflight(session: Session, e: Engine): Promise<boolean> {
     `~${formatTokens(est.inputTokens)}`,
     `~${formatTokens(est.outputTokens)}`,
     `~${formatDuration(est.seconds)}${oss ? ' or more' : ''}`,
-    oss ? '$0' : `~${formatUsd(est.costUsd)}${priced.pricedAs ? '' : ' (default rates)'} of your allowance`
+    oss ? '$0' : `~${formatUsd(est.costUsd)}${priced.pricedAs ? '' : ' (default rates)'}`
   ]
   info(`\n${bold('Pre-flight')} ${dim('— may edit files · rough estimate for a typical small change')}`)
   if (oss) {
