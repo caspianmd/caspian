@@ -44,6 +44,9 @@
     "sql.js": "^1.14.2",
     "yaml": "^2.5.0"
   },
+  "overrides": {
+    "semver@~7.7.3": "^7.8.6"
+  },
   "devDependencies": {
     "@codemirror/commands": "^6.11.0",
     "@codemirror/lang-markdown": "^6.5.2",
