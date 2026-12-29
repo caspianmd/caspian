@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0-rc.1 (2026-12-29)
 
 First open-source release.
 

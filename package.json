@@ -1,6 +1,6 @@
 {
   "name": "caspian",
-  "version": "0.6.0-dev",
+  "version": "0.6.0-rc.1",
   "description": "Caspian — your local AI workbench.",
   "private": true,
   "main": "out/main/index.js",
