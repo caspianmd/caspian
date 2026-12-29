@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs'
 import path from 'path'
+import { LOG_DATE_TIME } from './logStamp.js'
 
 /**
  * The repo's durable memory: ONE Markdown file, `<repo>/.caspian/context.md`, fed into every
@@ -25,7 +26,7 @@ const MAX_RAW_FALLBACK_CHARS = 12_000
 const MAX_LOG_KEPT = 200
 const MAX_LOG_IN_PROMPT = 15
 const MAX_LOG_TEXT_CHARS = 300
-const LOG_LINE = /^- \d{4}-\d{2}-\d{2} \d{2}:\d{2} · (changed|asked) · \S/
+const LOG_LINE = new RegExp(`^- ${LOG_DATE_TIME} · (changed|asked) · \\S`)
 
 export const contextDir = (root: string): string => path.join(root, '.caspian')
 export const contextPath = (root: string): string => path.join(contextDir(root), 'context.md')

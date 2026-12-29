@@ -171,6 +171,17 @@ test('context file: log lines and summaries round-trip, user text survives', asy
   assert.equal(await readFile(path.join(root, '.caspian', '.gitignore'), 'utf-8'), '*\n')
 })
 
+test('a log line written with a time zone survives the next entry', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'caspian-ctx-'))
+  await appendLog(root, { kind: 'asked', tool: 'x', request: 'first' })
+  const file = contextPath(root)
+  const zoned = ['- 2026-09-19 11:42 (UTC) · changed · one', '- 2026-09-19 11:43+05:00 · asked · two', '- 2026-09-19 11:44 PKT · asked · three']
+  await writeFile(file, (await readFile(file, 'utf-8')).replace('## Change log\n\n', `## Change log\n\n${zoned.join('\n')}\n`))
+  await appendLog(root, { kind: 'asked', tool: 'x', request: 'next' })
+  const after = await readFile(file, 'utf-8')
+  for (const line of zoned) assert.ok(after.includes(line), line)
+})
+
 test('a context file the user broke is passed raw, never rewritten', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'caspian-ctx-'))
   await appendLog(root, { kind: 'asked', tool: 'x', request: 'q' })

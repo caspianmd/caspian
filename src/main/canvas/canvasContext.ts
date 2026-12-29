@@ -4,6 +4,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import type { ContextProblem } from '../../../shared/ipc'
 import { PRODUCT_CONTEXT_HEADINGS } from '../../../shared/contextSchema'
+import { LOG_DATE } from '../../../cli/src/logStamp.js'
 
 /**
  * A project's durable "design memory": ONE Markdown file, `<dir>/versions/context.md`,
@@ -47,7 +48,7 @@ const contextDir = (dir: string): string => path.join(dir, 'versions')
 const mdPath = (dir: string): string => path.join(contextDir(dir), 'context.md')
 const jsonPath = (dir: string): string => path.join(contextDir(dir), 'context.json')
 
-const LOG_LINE = /^- \d{4}-\d{2}-\d{2}( \d{2}:\d{2})? · (applied|rejected|asked) · \S.*$/
+const LOG_LINE = new RegExp(`^- ${LOG_DATE} · (applied|rejected|asked) · \\S.*$`)
 const HEADING = /^## (.+?)\s*$/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 

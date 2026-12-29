@@ -17,6 +17,7 @@
     "dist:win": "npm run build && electron-builder --win",
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:linux": "npm run build && electron-builder --linux",
+    "test:context": "esbuild scripts/test-context.ts --bundle --platform=node --format=cjs --external:electron --outfile=out/test-context.cjs --log-level=warning && node out/test-context.cjs",
     "test:users": "esbuild scripts/test-user-registration.ts --bundle --platform=node --format=cjs --external:electron --external:readline/promises --external:*?nodeWorker --outfile=out/test-user-registration.cjs --log-level=warning && node out/test-user-registration.cjs",
     "test:git-token": "esbuild scripts/test-git-token.ts --bundle --platform=node --format=cjs --outfile=out/test-git-token.cjs --log-level=warning && node out/test-git-token.cjs",
     "test:planner": "esbuild scripts/test-planner.ts --bundle --platform=node --format=cjs --outfile=out/test-planner.cjs --log-level=warning && node out/test-planner.cjs",
