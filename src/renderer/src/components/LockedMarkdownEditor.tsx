@@ -29,6 +29,7 @@ export function LockedMarkdownEditor({
   value,
   onChange,
   isLocked,
+  flagged,
   frontmatter,
   readOnly,
   dim,
@@ -39,6 +40,8 @@ export function LockedMarkdownEditor({
   value: string
   onChange: (next: string) => void
   isLocked: LockPredicate
+  /** Lines to mark as worth a look: line text to why. */
+  flagged?: Map<string, string>
   /** Lock the leading `---` metadata block too. */
   frontmatter?: boolean
   readOnly?: boolean
@@ -91,6 +94,7 @@ export function LockedMarkdownEditor({
               key={`${revision}:${i}:${readOnly ? 1 : 0}`}
               initialValue={fence ? fence.body : seg.text}
               readOnly={readOnly}
+              flagged={flagged}
               dim={dim}
               onChange={(t) =>
                 edit(i, fence ? `${fence.leading}${fence.fence}${fence.lang}\n${t}\n${fence.fence}${fence.trailing}` : t)

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { EditorState, RangeSetBuilder } from '@codemirror/state'
+import { Compartment, EditorState, RangeSetBuilder } from '@codemirror/state'
 import {
   Decoration,
   type DecorationSet,
@@ -24,6 +24,8 @@ interface MarkdownEditorProps {
   /** Greyed while read-only for an external reason (e.g. a model call in flight) rather
    *  than just "nothing to type here yet". Purely visual. */
   dim?: boolean
+  /** Lines to mark as worth a look: line text to why, shown on hover. */
+  flagged?: Map<string, string>
   onChange: (value: string) => void
   onBlur: () => void
   onSave: () => void
@@ -245,6 +247,18 @@ const livePreview = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations }
 )
 
+function flagLines(flagged: Map<string, string> | undefined) {
+  return EditorView.decorations.compute(['doc'], (state) => {
+    const builder = new RangeSetBuilder<Decoration>()
+    for (let n = 1; flagged?.size && n <= state.doc.lines; n++) {
+      const line = state.doc.line(n)
+      const why = flagged.get(line.text)
+      if (why) builder.add(line.from, line.from, Decoration.line({ class: 'cm-flagged', attributes: { title: why } }))
+    }
+    return builder.finish()
+  })
+}
+
 /** Theme values are CSS custom-property references, not literals, so this automatically
  *  tracks whichever theme (dark/light) the surrounding app has active — same trick the
  *  canvas renderers use since they can't reach the host's stylesheet either. */
@@ -282,6 +296,7 @@ const baseTheme = EditorView.theme({
   '.cm-list-mark': { color: 'var(--cyan)' },
   '.cm-link-text': { color: 'var(--cyan-bright)', textDecoration: 'underline', cursor: 'pointer' },
   '.cm-mark-dim': { color: 'var(--text-faint)' },
+  '.cm-flagged': { borderLeft: '3px solid var(--warning, #d9a441)', paddingLeft: '8px', background: 'rgba(217,164,65,0.12)' },
   '.cm-hr': { color: 'transparent', borderBottom: '1px solid var(--border)', lineHeight: '0.6' },
   '.cm-task-checkbox': { marginRight: '6px', verticalAlign: 'middle', cursor: 'pointer' }
 })
@@ -292,8 +307,10 @@ const baseTheme = EditorView.theme({
  *  URLs hidden). Owns its CodeMirror instance for its whole lifetime — callers that need
  *  to reset content (switching notes, reloading from disk) should remount via `key`
  *  rather than pushing a new `initialValue`. */
-export function MarkdownEditor({ initialValue, placeholder, readOnly, dim, onChange, onBlur, onSave }: MarkdownEditorProps): JSX.Element {
+export function MarkdownEditor({ initialValue, placeholder, readOnly, dim, flagged, onChange, onBlur, onSave }: MarkdownEditorProps): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
+  const viewRef = useRef<EditorView | null>(null)
+  const flags = useRef(new Compartment()).current
   const onChangeRef = useRef(onChange)
   const onBlurRef = useRef(onBlur)
   const onSaveRef = useRef(onSave)
@@ -316,6 +333,7 @@ export function MarkdownEditor({ initialValue, placeholder, readOnly, dim, onCha
         ]),
         markdown({ extensions: GFM }),
         livePreview,
+        flags.of(flagLines(flagged)),
         baseTheme,
         EditorView.lineWrapping,
         placeholderExt(placeholder ?? ''),
@@ -335,11 +353,19 @@ export function MarkdownEditor({ initialValue, placeholder, readOnly, dim, onCha
     })
 
     const view = new EditorView({ state, parent: hostRef.current })
-    return () => view.destroy()
+    viewRef.current = view
+    return () => {
+      viewRef.current = null
+      view.destroy()
+    }
     // Mounted once per key (see the caller) — initialValue/placeholder/callbacks after
     // that flow through refs or aren't meant to reset the document.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: flags.reconfigure(flagLines(flagged)) })
+  }, [flags, flagged])
 
   return <div ref={hostRef} style={dim ? { opacity: 0.6 } : undefined} />
 }

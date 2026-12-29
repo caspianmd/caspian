@@ -1064,7 +1064,8 @@ export function AppShell({ vault, onCloseVault, onSwitchVault, onPickVault }: Ap
         onSelectPanel={selectRightPanel}
         workspaceMode={workspaceMode}
         onWorkspaceModeChange={changeWorkspaceMode}
-        contextProblem={activeCanvasId && !contextEmpty[activeCanvasId] ? contextProblems[activeCanvasId]?.[0] : undefined}
+        contextProblem={activeCanvasId && !contextEmpty[activeCanvasId] ? contextProblems[activeCanvasId]?.find((p) => !p.warning) : undefined}
+        contextWarning={activeCanvasId && !contextEmpty[activeCanvasId] ? contextProblems[activeCanvasId]?.find((p) => p.warning) : undefined}
         contextEmpty={!!activeCanvasId && !!contextEmpty[activeCanvasId]}
         hasProject={!!activeCanvas && !activeCanvas.missingType}
         showDatabase={!!activeCanvas?.userRegistration}

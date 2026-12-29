@@ -1,6 +1,6 @@
 import { promises as fs } from 'fs'
 import path from 'path'
-import { LOG_DATE_TIME } from './logStamp.js'
+import { readLog } from './logStamp.js'
 
 /**
  * The repo's durable memory: ONE Markdown file, `<repo>/.caspian/context.md`, fed into every
@@ -26,7 +26,6 @@ const MAX_RAW_FALLBACK_CHARS = 12_000
 const MAX_LOG_KEPT = 200
 const MAX_LOG_IN_PROMPT = 15
 const MAX_LOG_TEXT_CHARS = 300
-const LOG_LINE = new RegExp(`^- ${LOG_DATE_TIME} · (changed|asked) · \\S`)
 
 export const contextDir = (root: string): string => path.join(root, '.caspian')
 export const contextPath = (root: string): string => path.join(contextDir(root), 'context.md')
@@ -72,9 +71,9 @@ function body(p: Parsed, name: SectionName): string {
   return text === NONE_YET ? '' : text
 }
 
-function logLines(p: Parsed): string[] {
+function changeLog(p: Parsed, add: string[] = []): { comments: string[]; entries: string[] } {
   const range = p.sections?.get('Change log')
-  return range ? p.lines.slice(range[0], range[1]).filter((l) => LOG_LINE.test(l)) : []
+  return readLog([...(range ? p.lines.slice(range[0], range[1]) : []), ...add])
 }
 
 /** Replaces section bodies, keeping everything else byte for byte. */
@@ -125,7 +124,7 @@ export async function contextForPrompt(root: string): Promise<string> {
   }
   add('Decisions', body(p, 'Decisions'))
   add('Current state', body(p, 'Current state'))
-  add('Recent activity (oldest first)', logLines(p).slice(-MAX_LOG_IN_PROMPT).join('\n'))
+  add('Recent activity (oldest first)', changeLog(p).entries.slice(-MAX_LOG_IN_PROMPT).join('\n'))
   add("The developer's notes — authoritative, always respect these", body(p, 'Notes'))
   if (!parts.length) return ''
   return `## Project context\n\nShared memory from earlier work in this repo, possibly by other AI tools.\n\n${parts.join('\n\n')}\n\n`
@@ -156,8 +155,8 @@ export async function appendLog(root: string, e: LogEntry): Promise<void> {
   if (!p.sections) return // the user has to fix the file first; never write over their edit
   const files = e.files?.length ? ` [${e.files.slice(0, 6).join(', ')}${e.files.length > 6 ? ', …' : ''}]` : ''
   const line = `- ${stamp()} · ${e.kind} · ${oneLine(e.request, MAX_LOG_TEXT_CHARS)}${files} (${e.tool})`
-  const log = [...logLines(p), line].slice(-MAX_LOG_KEPT)
-  await writeAtomic(root, withSections(p, { 'Change log': log.join('\n') }))
+  const { comments, entries } = changeLog(p, [line])
+  await writeAtomic(root, withSections(p, { 'Change log': [...comments, ...entries.slice(-MAX_LOG_KEPT)].join('\n') }))
 }
 
 export interface SummaryInputs {
@@ -171,7 +170,7 @@ export async function summaryInputs(root: string): Promise<SummaryInputs | null>
   if (text === null) return null
   const p = parseContext(text)
   if (!p.sections) return null
-  return { decisions: body(p, 'Decisions'), state: body(p, 'Current state'), recentLog: logLines(p).slice(-MAX_LOG_IN_PROMPT) }
+  return { decisions: body(p, 'Decisions'), state: body(p, 'Current state'), recentLog: changeLog(p).entries.slice(-MAX_LOG_IN_PROMPT) }
 }
 
 export async function applySummary(root: string, s: { decisions: string; state: string }): Promise<void> {

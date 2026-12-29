@@ -4,7 +4,7 @@ import { promises as fs } from 'fs'
 import path from 'path'
 import type { ContextProblem } from '../../../shared/ipc'
 import { PRODUCT_CONTEXT_HEADINGS } from '../../../shared/contextSchema'
-import { LOG_DATE } from '../../../cli/src/logStamp.js'
+import { LOG_DATE, readLog } from '../../../cli/src/logStamp.js'
 
 /**
  * A project's durable "design memory": ONE Markdown file, `<dir>/versions/context.md`,
@@ -42,13 +42,15 @@ const MAX_LOG_ENTRIES_KEPT = 200
 const MAX_APPLIED_IN_PROMPT = 40
 const MAX_REJECTED_IN_PROMPT = 10
 const MAX_ASKED_IN_PROMPT = 8
+const MAX_NOTED_IN_PROMPT = 15
 const MAX_LOG_TEXT_CHARS = 400
 
 const contextDir = (dir: string): string => path.join(dir, 'versions')
 const mdPath = (dir: string): string => path.join(contextDir(dir), 'context.md')
 const jsonPath = (dir: string): string => path.join(contextDir(dir), 'context.json')
 
-const LOG_LINE = new RegExp(`^- ${LOG_DATE} · (applied|rejected|asked) · \\S.*$`)
+const LOG_LINE = new RegExp(`^- ${LOG_DATE} · (applied|rejected|asked|noted) · \\S.*$`)
+const DATED = /^[-*] \d{4}-\d{2}-\d{2}/
 const HEADING = /^## (.+?)\s*$/
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
@@ -143,16 +145,21 @@ export function parseContext(text: string): ParsedContext {
       const l = lines[i].trim()
       if (!l || l.startsWith('<!--') || l === NONE_YET) continue
       if (!LOG_LINE.test(lines[i])) {
-        problems.push({
-          line: i + 1,
-          message: `Change log entries look like "- 2026-09-19 11:42 · applied|rejected|asked · what happened": ${clip(lines[i])}`
-        })
+        // Never blocking: the line is kept and read as "noted".
+        if (DATED.test(lines[i])) {
+          problems.push({ line: i + 1, warning: true, message: `No status, so this line is read as "noted". To give it one, write "- date · applied|rejected|asked · what happened": ${clip(lines[i])}` })
+        } else if (/^[-*] /.test(lines[i])) {
+          problems.push({ line: i + 1, warning: true, message: `No date on this change-log line. It is kept where it is: ${clip(lines[i])}` })
+        }
       }
     }
   }
 
   return { lines, frontmatter, bodyStart, sections, problems }
 }
+
+/** Whether anything wrong with the file is bad enough that Copilot mustn't write to it. */
+const blocked = (p: ParsedContext): boolean => p.problems.some((x) => !x.warning)
 
 function clip(s: string): string {
   const t = s.trim()
@@ -382,6 +389,12 @@ export async function ensureContextText(dir: string, seedBrief = '', title = '')
   return text
 }
 
+/** The Change log's entries, oldest day first. */
+function logEntries(p: ParsedContext): string[] {
+  const s = p.sections.find((x) => x.name === 'Change log')
+  return s ? readLog(p.lines.slice(s.headingLine + 1, s.endLine)).entries : []
+}
+
 /** Appends one line to the Change log. If the file has structural problems the user has
  *  to fix, nothing is written (returns false) — the app won't guess its way around a
  *  broken file. Trims the log to the newest `MAX_LOG_ENTRIES_KEPT` entries. */
@@ -395,12 +408,10 @@ export async function recordCanvasEvent(
   if (!trimmed) return false
   const current = await ensureContextText(dir, seed?.brief, seed?.title)
   const p = parseContext(current)
-  if (p.problems.length) return false
+  if (blocked(p)) return false
   const log = p.sections.find((s) => s.name === 'Change log')!
   const body = p.lines.slice(log.headingLine + 1, log.endLine)
-  const comments = body.filter((l) => l.trim().startsWith('<!--'))
-  const entries = body.filter((l) => LOG_LINE.test(l))
-  entries.push(`- ${stamp(new Date().toISOString())} · ${kind} · ${trimmed}`)
+  const { comments, entries } = readLog([...body, `- ${stamp(new Date().toISOString())} · ${kind} · ${trimmed}`])
   const next = replaceSection(current, 'Change log', [...comments, ...entries.slice(-MAX_LOG_ENTRIES_KEPT)].join('\n'), false)
   await writeAtomic(mdPath(dir), next)
   return true
@@ -413,11 +424,11 @@ export async function applyContextSummary(
   summary: { decisions: string; state: string }
 ): Promise<boolean> {
   const current = await readContextText(dir)
-  if (current === null || parseContext(current).problems.length) return false
+  if (current === null || blocked(parseContext(current))) return false
   const clean = (s: string): string => s.trim().slice(0, MAX_SECTION_PROMPT_CHARS) || NONE_YET
   let next = replaceSection(current, 'Decisions', clean(summary.decisions))
   next = replaceSection(next, 'Current state', clean(summary.state))
-  if (parseContext(next).problems.length) return false
+  if (blocked(parseContext(next))) return false
   await writeAtomic(mdPath(dir), next)
   return true
 }
@@ -454,7 +465,7 @@ async function productContextForPrompt(dir: string): Promise<string> {
   if (text === null) return ''
   const p = parseContext(text)
 
-  if (p.problems.length) {
+  if (blocked(p)) {
     return (
       '## Background — the project\'s context file (it has formatting problems, so it is shown raw)\n\n' +
       text.slice(0, MAX_RAW_FALLBACK_CHARS) +
@@ -466,11 +477,7 @@ async function productContextForPrompt(dir: string): Promise<string> {
   const decisions = contentOf(p, 'Decisions').slice(0, MAX_SECTION_PROMPT_CHARS)
   const state = contentOf(p, 'Current state').slice(0, MAX_SECTION_PROMPT_CHARS)
   const notes = contentOf(p, 'Notes').slice(0, MAX_SECTION_PROMPT_CHARS)
-  const logOf = (): string[] => {
-    const s = p.sections.find((x) => x.name === 'Change log')
-    return s ? p.lines.slice(s.headingLine + 1, s.endLine).filter((l) => LOG_LINE.test(l)) : []
-  }
-  const log = logOf()
+  const log = logEntries(p)
   const by = (kind: ContextEventKind, n: number): string[] =>
     log.filter((l) => l.includes(` · ${kind} · `)).slice(-n).map((l) => l.replace(/^- /, ''))
 
@@ -491,6 +498,8 @@ async function productContextForPrompt(dir: string): Promise<string> {
   if (rejected.length) out.push('Proposed changes the user REJECTED (do not redo these):', '', ...rejected.map((l) => `- ${l}`), '')
   const asked = by('asked', MAX_ASKED_IN_PROMPT)
   if (asked.length) out.push('Recent things the user asked about:', '', ...asked.map((l) => `- ${l}`), '')
+  const noted = log.filter((l) => !/ · (applied|rejected|asked) · /.test(l)).slice(-MAX_NOTED_IN_PROMPT)
+  if (noted.length) out.push('Also noted in the change history:', '', ...noted.map((l) => l.replace(/^[-*] /, '- ')), '')
   if (notes) out.push("The user's own notes for this project — authoritative, follow them:", '', notes, '')
   out.push('Preserve that intent and those past changes unless the new request below overrides them.', '', '')
   return out.join('\n')
@@ -505,14 +514,11 @@ export async function contextSummaryInputs(dir: string): Promise<{
   const text = await readContextText(dir)
   if (text === null) return null
   const p = parseContext(text)
-  if (p.problems.length) return null
+  if (blocked(p)) return null
   return {
     decisions: contentOf(p, 'Decisions'),
     state: contentOf(p, 'Current state'),
-    recentLog: (() => {
-      const s = p.sections.find((x) => x.name === 'Change log')
-      return s ? p.lines.slice(s.headingLine + 1, s.endLine).filter((l) => LOG_LINE.test(l)).slice(-15) : []
-    })()
+    recentLog: logEntries(p).slice(-15)
   }
 }
 

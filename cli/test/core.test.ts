@@ -182,6 +182,18 @@ test('a log line written with a time zone survives the next entry', async () => 
   for (const line of zoned) assert.ok(after.includes(line), line)
 })
 
+test('a log line with no status is kept and sorted by date', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'caspian-ctx-'))
+  await appendLog(root, { kind: 'asked', tool: 'x', request: 'first' })
+  const file = contextPath(root)
+  const loose = '- 2020-01-02: moved the config'
+  await writeFile(file, (await readFile(file, 'utf-8')).replace(/(## Change log\n\n(?:.*\n)*?)(?=\n## )/, `$1${loose}\n- 2020-01-01: started\n`))
+  await appendLog(root, { kind: 'asked', tool: 'x', request: 'next' })
+  const after = await readFile(file, 'utf-8')
+  assert.ok(after.indexOf('started') < after.indexOf(loose) && after.indexOf(loose) < after.indexOf('first'))
+  assert.ok((await contextForPrompt(root)).includes(loose.slice(2)))
+})
+
 test('a context file the user broke is passed raw, never rewritten', async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'caspian-ctx-'))
   await appendLog(root, { kind: 'asked', tool: 'x', request: 'q' })

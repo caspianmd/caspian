@@ -206,6 +206,8 @@ export interface SpaceOverview {
 
 /** One structural problem the Context checker found in a project's `context.md`. */
 export interface ContextProblem {
+  /** Worth fixing, but Copilot still updates the file. */
+  warning?: boolean
   /** 1-based line, when the problem is tied to one. */
   line?: number
   message: string

@@ -44,6 +44,8 @@ interface RightIconRailProps {
   /** The first thing wrong with the project's context file, if it is broken. */
   contextProblem?: { line?: number; message: string }
   contextEmpty: boolean
+  /** A line in the context file worth a look; Copilot still updates it. */
+  contextWarning?: { line?: number; message: string }
   /** A project is open — shows its Project Settings tab. */
   hasProject: boolean
   /** The open project has "User registration" on — shows the Database tab. */
@@ -72,6 +74,7 @@ export function RightIconRail({
   onWorkspaceModeChange,
   contextProblem,
   contextEmpty,
+  contextWarning,
   hasProject,
   showDatabase,
   needsAttention,
@@ -112,6 +115,7 @@ export function RightIconRail({
           label="Context"
           active={activePanel === 'context'}
           alert={contextProblem && `The context file needs fixing — ${contextProblem.line ? `line ${contextProblem.line}: ` : ''}${contextProblem.message}`}
+          warning={contextWarning && `${contextWarning.line ? `Context line ${contextWarning.line}: ` : ''}${contextWarning.message}`}
           hint={contextEmpty ? 'No project context yet — add one so every tool knows what this project is' : undefined}
           onClick={() => onSelectPanel('context')}
         />
@@ -170,6 +174,7 @@ function RailTab({
   active,
   badge,
   alert,
+  warning,
   hint,
   onClick
 }: {
@@ -179,6 +184,8 @@ function RailTab({
   badge?: boolean
   /** Something in this tab is broken, and what — a red "!" at the right edge. */
   alert?: string
+  /** Something worth a look, that stops nothing — an amber "!". */
+  warning?: string
   /** Something worth adding, not a fault — a neutral dot. */
   hint?: string
   onClick: () => void
@@ -213,7 +220,12 @@ function RailTab({
           <Icon name="alert" size={14} />
         </span>
       )}
-      {!alert && hint && (
+      {!alert && warning && (
+        <span title={warning} aria-label={warning} style={{ marginLeft: 'auto', display: 'flex', color: 'var(--warning, #d9a441)' }}>
+          <Icon name="alert" size={14} />
+        </span>
+      )}
+      {!alert && !warning && hint && (
         <span title={hint} aria-label={hint} role="img" style={{ marginLeft: 'auto', width: 7, height: 7, borderRadius: '50%', background: 'var(--text-faint)' }} />
       )}
       {badge && (

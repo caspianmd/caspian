@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useMemo, useCallback, useEffect, useRef, useState } from 'react'
 import type { InstalledCanvas } from '@shared/types'
 import type { CanvasContextInfo, ContextProblem } from '@shared/ipc'
 import { Icon } from '../components/icons'
@@ -43,6 +43,14 @@ export function ContextPanel({ activeCanvas, busy, onProblemsChange, onClose }: 
   // Reload, Revert) — see LockedMarkdownEditor's own `revision` prop doc for why its
   // live-preview stretches need this rather than just reacting to `draft` changing.
   const [revision, setRevision] = useState(0)
+
+  const blocking = problems.filter((p) => !p.warning)
+  const warnings = problems.filter((p) => p.warning)
+  // The warned lines by their text, so the editor can mark them wherever they end up.
+  const flagged = useMemo(() => {
+    const lines = info?.text.split('\n') ?? []
+    return new Map((info?.problems ?? []).filter((p) => p.warning && p.line).map((p) => [lines[p.line! - 1], p.message]))
+  }, [info])
 
   const load = useCallback(
     async (opts?: { keepDraft?: boolean }) => {
@@ -131,40 +139,18 @@ export function ContextPanel({ activeCanvas, busy, onProblemsChange, onClose }: 
               (discards your edits)
             </Banner>
           )}
-          {problems.length > 0 && (
-            <div
-              role="alert"
-              style={{
-                margin: '10px 12px 0',
-                padding: '8px 10px',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--danger)',
-                background: 'var(--danger-glow, rgba(248,113,113,0.12))',
-                color: 'var(--danger)',
-                fontSize: 12,
-                lineHeight: 1.5,
-                flexShrink: 0
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                <Icon name="alert" size={13} />
-                This file is broken — Copilot still reads it as plain text, but won't update it until it's fixed.
-              </div>
-              <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                {problems.map((p, i) => (
-                  <li key={i}>
-                    {p.line ? <strong>Line {p.line}: </strong> : null}
-                    {p.message}
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {blocking.length > 0 && (
+            <Problems tone="var(--danger)" title="This file is broken — Copilot still reads it as plain text, but won't update it until it's fixed." list={blocking} />
+          )}
+          {warnings.length > 0 && (
+            <Problems tone="var(--warning, #d9a441)" title="Copilot still updates this file. Worth a look:" list={warnings} />
           )}
 
           <LockedMarkdownEditor
             value={draft}
             onChange={setDraft}
             isLocked={isProductContextLocked}
+            flagged={flagged}
             frontmatter
             readOnly={busy || info === null}
             dim={busy}
@@ -193,6 +179,28 @@ export function ContextPanel({ activeCanvas, busy, onProblemsChange, onClose }: 
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+function Problems({ tone, title, list }: { tone: string; title: string; list: ContextProblem[] }): JSX.Element {
+  return (
+    <div
+      role="alert"
+      style={{ margin: '10px 12px 0', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: `1px solid ${tone}`, color: tone, fontSize: 12, lineHeight: 1.5, flexShrink: 0, maxHeight: 140, overflowY: 'auto' }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+        <Icon name="alert" size={13} />
+        {title}
+      </div>
+      <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+        {list.map((p, i) => (
+          <li key={i}>
+            {p.line ? <strong>Line {p.line}: </strong> : null}
+            {p.message}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
