@@ -123,7 +123,7 @@ export function AiModelsPanel({ onClose }: { onClose?: () => void }): JSX.Elemen
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <GroupHeading first>On your device</GroupHeading>
         {[...local.filter(usable), ...local.filter((t) => !usable(t))].map(row)}
-        <GroupHeading>Open Source available</GroupHeading>
+        <GroupHeading>Open-source models (run on this computer)</GroupHeading>
         <OpenSourceSection
           access={catalog.access}
           states={ossStates}
@@ -354,8 +354,7 @@ function GroupHeading({ children, first }: { children: string; first?: boolean }
         style={{
           fontSize: 11,
           fontWeight: 600,
-          color: 'var(--text-faint)',
-          whiteSpace: 'nowrap'
+          color: 'var(--text-faint)'
         }}
       >
         {children}
@@ -617,9 +616,9 @@ function OpenSourceSection({
         >
           <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={14} style={{ color: 'var(--text-faint)', flexShrink: 0 }} />
           <span style={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
-            <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)', whiteSpace: 'nowrap' }}>Open source</span>
+            <span style={{ fontWeight: 600, fontSize: 13, color: 'var(--text)', whiteSpace: 'nowrap' }}>Open-source models</span>
             <span style={{ fontSize: 10.5, color: ready.length ? 'var(--cyan-bright)' : 'var(--text-faint)' }}>
-              {working ? `${working} setting up…` : ready.length ? `${ready.length} on your device` : 'Runs on your device, free'}
+              {working ? `${working} setting up…` : ready.length ? `${ready.length} on your device` : 'Run on this computer, free'}
             </span>
           </span>
         </button>
