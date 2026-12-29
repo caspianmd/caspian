@@ -62,7 +62,7 @@ f.src = 'dist/' + page;
 }
 
 interface ConsoleHit {
-  level: number
+  level: string
   message: string
   line: number
   sourceId: string
@@ -114,7 +114,7 @@ export async function runtimeCheck(files: ProjectFiles, opts: { allowNetwork: bo
       webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
     })
     const hits: ConsoleHit[] = []
-    win.webContents.on('console-message', (_e, level, message, line, sourceId) => hits.push({ level, message, line, sourceId }))
+    win.webContents.on('console-message', ({ level, message, lineNumber, sourceId }) => hits.push({ level, message, line: lineNumber, sourceId }))
     let crashed = ''
     win.webContents.on('render-process-gone', (_e, d) => {
       crashed = d.reason
@@ -132,7 +132,7 @@ export async function runtimeCheck(files: ProjectFiles, opts: { allowNetwork: bo
       crashed = ''
       const loaded = new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, PAGE_TIMEOUT_MS)
-        const onMsg = (_e: unknown, _level: number, message: string): void => {
+        const onMsg = ({ message }: { message: string }): void => {
           if (message !== 'caspian-check:loaded') return
           clearTimeout(timer)
           win?.webContents.off('console-message', onMsg)
