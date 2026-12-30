@@ -1,3 +1,6 @@
+<!-- Release links point to /releases while 0.6.0 exists only as pre-releases. When the full 0.6.0
+     ships, switch every /releases link below back to /releases/latest. -->
+
 <div align="center">
 
 <img src="docs/images/logo.png" alt="" width="88">
@@ -7,11 +10,11 @@
 **Every AI model, one workbench**
 
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
-[![Latest release](https://img.shields.io/github/v/release/caspianmd/caspian?label=release)](https://github.com/caspianmd/caspian/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/caspianmd/caspian?include_prereleases&label=release)](https://github.com/caspianmd/caspian/releases)
 [![npm](https://img.shields.io/npm/v/%40caspianmd%2Fcaspian?label=npm)](https://www.npmjs.com/package/@caspianmd/caspian)
 [![CI](https://github.com/caspianmd/caspian/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/caspianmd/caspian/actions/workflows/ci.yml)
 
-[Website](https://caspian.md) · [Download](https://github.com/caspianmd/caspian/releases/latest) · [Docs](https://caspian.md/docs/) · [X](https://x.com/caspianmdtool)
+[Website](https://caspian.md) · [Download](https://github.com/caspianmd/caspian/releases) · [Docs](https://caspian.md/docs/) · [X](https://x.com/caspianmdtool)
 
 </div>
 
@@ -137,13 +140,13 @@ You need a signed-in AI coding CLI, [Ollama](https://ollama.com/download), or an
 
 ### Desktop app
 
-It includes the `caspian` command. From the [latest release](https://github.com/caspianmd/caspian/releases/latest):
+It includes the `caspian` command. From the [latest release](https://github.com/caspianmd/caspian/releases):
 
 | System | File |
 |---|---|
-| [Windows](https://github.com/caspianmd/caspian/releases/latest) | `Caspian-Setup-<version>.exe` |
-| [macOS](https://github.com/caspianmd/caspian/releases/latest) | `Caspian-<version>.zip` |
-| [Linux](https://github.com/caspianmd/caspian/releases/latest) | `Caspian-<version>.tar.gz` (does not update itself) |
+| [Windows](https://github.com/caspianmd/caspian/releases) | `Caspian-Setup-<version>.exe` |
+| [macOS](https://github.com/caspianmd/caspian/releases) | `Caspian-<version>.zip` |
+| [Linux](https://github.com/caspianmd/caspian/releases) | `Caspian-<version>.tar.gz` (does not update itself) |
 
 Unsigned builds are warned about or blocked. On Windows, if SmartScreen appears, choose
 **More info → Run anyway**. Windows 11 Smart App Control blocks an unsigned installer with no such
